@@ -1,0 +1,72 @@
+import { useEffect } from 'react';
+import { StatusBar } from 'expo-status-bar';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as SplashScreen from 'expo-splash-screen';
+import { useAuth } from '@/hooks/useAuth';
+import { useSubscription } from '@/hooks/useSubscription';
+
+// Keep splash visible while we initialise
+SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  const { initialized, session, initialize } = useAuth();
+  const { checkStatus } = useSubscription();
+  const router = useRouter();
+  const segments = useSegments();
+
+  // Run once on mount
+  useEffect(() => {
+    initialize();
+  }, []);
+
+  // Guard routing once auth state is known
+  useEffect(() => {
+    if (!initialized) return;
+
+    const inAuthGroup = segments[0] === '(auth)';
+
+    if (session) {
+      // Load subscription data
+      checkStatus(session.user.id);
+      if (inAuthGroup) {
+        router.replace('/(tabs)');
+      }
+    } else {
+      if (!inAuthGroup) {
+        router.replace('/(auth)/login');
+      }
+    }
+
+    SplashScreen.hideAsync();
+  }, [initialized, session]);
+
+  return (
+    <SafeAreaProvider>
+      <StatusBar style="light" />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: '#0F0F0F' },
+          headerTintColor: '#FFFFFF',
+          contentStyle: { backgroundColor: '#0F0F0F' },
+          headerShown: false,
+        }}
+      >
+        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="roast-card"
+          options={{ headerShown: true, title: 'Roast Card', headerBackTitle: 'Back' }}
+        />
+        <Stack.Screen
+          name="paywall"
+          options={{ headerShown: true, title: 'Upgrade to Pro', headerBackTitle: 'Back' }}
+        />
+        <Stack.Screen
+          name="admin/index"
+          options={{ headerShown: true, title: 'Admin Dashboard', headerBackTitle: 'Back' }}
+        />
+      </Stack>
+    </SafeAreaProvider>
+  );
+}

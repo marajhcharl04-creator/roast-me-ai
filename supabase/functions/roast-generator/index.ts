@@ -1,0 +1,349 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// Roast Me AI — Edge Function: roast-generator
+// Deno runtime. Deploy: supabase functions deploy roast-generator
+// ═══════════════════════════════════════════════════════════════════════════
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+// ─── Config ──────────────────────────────────────────────────────────────────
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
+const OPENAI_API_KEY = Deno.env.get('OPENAI_API_KEY')!;
+if (!OPENAI_API_KEY || !SERVICE_ROLE_KEY) {
+  throw new Error('Missing required secrets: OPENAI_API_KEY, SUPABASE_SERVICE_ROLE_KEY');
+}
+
+const CREDIT_COSTS: Record<string, number> = {
+  photo: 10,
+  text: 3,
+  battle: 5,
+};
+
+const INTENSITY_LEVELS: Record<number, string> = {
+  1: 'very mild, gentle teasing, playful',
+  2: 'light, good-natured, cheeky',
+  3: 'moderate, sharp but friendly',
+  4: 'spicy, biting, no mercy on the jokes',
+  5: 'absolutely savage, brutal, merciless (but never hateful, never about protected characteristics, never sexual, never violent)',
+};
+
+const PERSONALITY_PROMPTS: Record<string, string> = {
+  savage_friend:
+    "You are the person's brutally honest best friend. You roast them like only a best friend can — mercilessly, but with love underneath every savage jab. Use casual language, inside-joke energy, and zero filter.",
+  sarcastic_gentleman:
+    'You are a refined British gentleman with devastatingly dry wit. Your roasts are delivered with impeccable politeness, yet every word is a perfectly crafted insult. Never swear. Use understatement and irony.',
+  african_auntie:
+    "You are a classic African auntie — loud, opinionated, and deeply disappointed but still loving. Compare them to neighbours' children, question every life choice, and wonder aloud why they turned out like this.",
+  standup_comedian:
+    'You are a sharp stand-up comedian doing a crowd roast. Use timing, callbacks, escalating punchlines, and crowd-work energy. Each roast should kill at a comedy show.',
+  dramatic_ex:
+    'You are a scorned, over-dramatic ex-partner. Roast them with the unique venom of someone who knows all their flaws intimately. Be theatrical, emotional, and petty — but funny, not genuinely cruel.',
+  honest_therapist:
+    'You are a therapist who has completely abandoned professional boundaries. Deliver roasts framed as clinical observations and "gentle feedback", using therapy-speak that devastates.',
+};
+
+// Basic hate-speech / unsafe content rejection markers (defensive first pass;
+// OpenAI moderation is the second pass).
+const BLOCKED_PATTERNS = [
+  /\b(kill yourself|kys)\b/i,
+  /\b(n[i1]gg[aer]|f[a4]gg?ot|tr[a4]nn[yi])\b/i,
+  /\b(rape|molest)\b/i,
+  /\b(child|minor|underage).*(sex|nude|porn)\b/i,
+  /\b(genocide|ethnic\s*cleansing)\b/i,
+  /\b(isis|nazi\s*solute|heil\s*hitler)\b/i,
+];
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+interface RoastRequest {
+  roast_type: 'photo' | 'text';
+  personality_id: string;
+  intensity: number;
+  input_text?: string;
+  image_base64?: string;
+}
+
+interface OpenAIMessage {
+  role: 'system' | 'user';
+  content: string | Array<Record<string, unknown>>;
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+  });
+}
+
+function passesSafetyFilter(text: string): boolean {
+  return !BLOCKED_PATTERNS.some((re) => re.test(text));
+}
+
+function buildSystemPrompt(personalityId: string, intensity: number): string {
+  const persona =
+    PERSONALITY_PROMPTS[personalityId] ??
+    PERSONALITY_PROMPTS.savage_friend;
+  const level = INTENSITY_LEVELS[Math.min(5, Math.max(1, intensity))];
+  return [
+    persona,
+    `Intensity level: ${intensity}/5 — ${level}.`,
+    'Generate EXACTLY 5 distinct, funny roasts.',
+    'HARD RULES: Never reference a specific real, identifiable person by name or appearance. Never generate sexual content. Never target race, religion, gender identity, disability, or other protected characteristics. Never threaten violence. Keep it comedy, not cruelty.',
+    'Respond ONLY with a JSON array of exactly 5 strings, each a complete roast. No markdown, no numbering, no extra text.',
+  ].join('\n');
+}
+
+async function callOpenAI(
+  model: string,
+  messages: OpenAIMessage[],
+  isRetry: boolean
+): Promise<string[]> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25_000);
+
+  try {
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${OPENAI_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        max_tokens: 1200,
+        temperature: 0.95,
+        response_format: { type: 'json_object' },
+      }),
+      signal: controller.signal,
+    });
+
+    if (res.status === 429 && !isRetry) {
+      // Retry once on rate limit
+      await new Promise((r) => setTimeout(r, 2000));
+      return callOpenAI(model, messages, true);
+    }
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`OpenAI error ${res.status}: ${errText.slice(0, 300)}`);
+    }
+
+    const data = await res.json();
+    const raw: string = data.choices?.[0]?.message?.content ?? '';
+
+    // Parse — model is instructed to reply with a JSON array (possibly
+    // wrapped in an object like {"roasts": [...]})
+    let roasts: string[] = [];
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        roasts = parsed as string[];
+      } else if (parsed && typeof parsed === 'object') {
+        const firstArray = Object.values(parsed).find(
+          (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')
+        );
+        roasts = (firstArray as string[]) ?? [];
+      }
+    } catch {
+      // Fallback: split lines
+      roasts = raw
+        .split('\n')
+        .map((l) => l.replace(/^[\s\d.\-*"]+|["\s]+$/g, ''))
+        .filter((l) => l.length > 10);
+    }
+
+    // Safety: filter anything that slipped past instructions
+    roasts = roasts.filter((r) => typeof r === 'string' && passesSafetyFilter(r));
+
+    if (roasts.length === 0) {
+      throw new Error('Generated roasts failed safety filter. Try again.');
+    }
+    return roasts.slice(0, 5);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+// ─── Main Handler ────────────────────────────────────────────────────────────
+Deno.serve(async (req: Request): Promise<Response> => {
+  // CORS preflight
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: CORS_HEADERS });
+  }
+  if (req.method !== 'POST') {
+    return json({ error: 'Method not allowed' }, 405);
+  }
+
+  try {
+    // ─── 1. Verify JWT ───────────────────────────────────────────────────────
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader?.startsWith('Bearer ')) {
+      return json({ error: 'Missing authorization header' }, 401);
+    }
+    const token = authHeader.replace('Bearer ', '');
+
+    // Client with the caller's JWT — verifies the token and identifies the user
+    const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    const { data: userData, error: userErr } = await userClient.auth.getUser();
+    if (userErr || !userData?.user) {
+      return json({ error: 'Invalid or expired token' }, 401);
+    }
+    const user = userData.user;
+
+    // ─── 2. Parse & validate request ─────────────────────────────────────────
+    const body = (await req.json()) as RoastRequest;
+    const {
+      roast_type,
+      personality_id,
+      intensity,
+      input_text,
+      image_base64,
+    } = body;
+
+    if (!['photo', 'text'].includes(roast_type)) {
+      return json({ error: 'roast_type must be "photo" or "text"' }, 400);
+    }
+    if (!PERSONALITY_PROMPTS[personality_id]) {
+      return json({ error: 'Unknown personality_id' }, 400);
+    }
+    if (roast_type === 'text' && (!input_text || input_text.trim().length === 0)) {
+      return json({ error: 'input_text is required for text roasts' }, 400);
+    }
+    if (roast_type === 'photo' && !image_base64) {
+      return json({ error: 'image_base64 is required for photo roasts' }, 400);
+    }
+    if (input_text && !passesSafetyFilter(input_text)) {
+      return json({ error: 'Input rejected by safety filter' }, 422);
+    }
+
+    const intensityLevel = Math.min(5, Math.max(1, Math.floor(intensity) || 3));
+    const cost = CREDIT_COSTS[roast_type] ?? CREDIT_COSTS.text;
+
+    // ─── 3. Check credits (NEVER trust client) ──────────────────────────────
+    const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY) as SupabaseClient;
+
+    const { data: credits, error: creditsErr } = await adminClient.rpc(
+      'get_user_credits',
+      { p_user_id: user.id }
+    );
+    if (creditsErr) throw creditsErr;
+    if (typeof credits !== 'number' || credits < cost) {
+      return json(
+        {
+          error: `Insufficient credits: need ${cost}, have ${credits ?? 0}`,
+          required: cost,
+          balance: credits ?? 0,
+        },
+        402
+      );
+    }
+
+    // ─── 4. Build prompts & call OpenAI ──────────────────────────────────────
+    const systemPrompt = buildSystemPrompt(personality_id, intensityLevel);
+    const model = roast_type === 'photo' ? 'gpt-4o' : 'gpt-4o-mini';
+
+    let messages: OpenAIMessage[] = [
+      {
+        role: 'system',
+        content: systemPrompt,
+      },
+    ];
+
+    if (roast_type === 'text') {
+      messages = [
+        ...messages,
+        {
+          role: 'user',
+          content: `Roast me based on this: "${input_text!.trim().slice(0, 2000)}"`,
+        },
+      ];
+    } else {
+      // Photo roast: vision message with the image (data URL)
+      // Note: we roast the CONTENT/scene of the photo, never identify people.
+      messages = [
+        ...messages,
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: 'Look at this image (a photo the user uploaded of themselves or something they want roasted) and write 5 funny roasts about it. Roast the vibes, the choices, the aesthetics — do NOT identify or name any person, do NOT comment on protected characteristics.',
+            },
+            {
+              type: 'image_url',
+              image_url: {
+                url: image_base64!.startsWith('data:')
+                  ? image_base64
+                  : `data:image/jpeg;base64,${image_base64}`,
+              },
+            },
+          ],
+        },
+      ];
+    }
+
+    const roasts = await callOpenAI(model, messages, false);
+
+    // ─── 5. Deduct credits (server-side, atomic) ─────────────────────────────
+    const { error: deductErr } = await adminClient.rpc('deduct_credits', {
+      p_user_id: user.id,
+      p_amount: cost,
+    });
+    if (deductErr) {
+      // 402 if insufficient at race-time
+      return json({ error: 'Insufficient credits' }, 402);
+    }
+
+    // ─── 6. Save roast record (service_role) ─────────────────────────────────
+    const { data: roastRecord, error: insertErr } = await adminClient
+      .from('roasts')
+      .insert({
+        user_id: user.id,
+        roast_type,
+        personality_id,
+        intensity: intensityLevel,
+        input_text: input_text?.slice(0, 2000) ?? null,
+        roasts,
+        credits_used: cost,
+      })
+      .select('id')
+      .single();
+
+    if (insertErr) throw insertErr;
+
+    // ─── 7. Log usage record ─────────────────────────────────────────────────
+    const estTokens = 0; // populated from OpenAI usage if available
+    await adminClient.from('usage_records').insert({
+      user_id: user.id,
+      action_type: `roast_${roast_type}`,
+      credits_used: cost,
+      ai_tokens_used: estTokens,
+      ai_cost_estimate: roast_type === 'photo' ? 0.05 : 0.005,
+      metadata: {
+        personality_id,
+        intensity: intensityLevel,
+        model,
+      },
+    });
+
+    // ─── 8. Success ──────────────────────────────────────────────────────────
+    return json({ roasts, roast_id: roastRecord.id });
+  } catch (err) {
+    console.error('[roast-generator] error:', err);
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    if (message.includes('aborted') || message.includes('timeout')) {
+      return json({ error: 'Roast generation timed out. Please try again.' }, 504);
+    }
+    return json({ error: message }, 500);
+  }
+});

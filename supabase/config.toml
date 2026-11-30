@@ -1,0 +1,51 @@
+# Roast Me AI — Supabase local development configuration
+# Docs: https://supabase.com/docs/guides/local-development/cli/config
+
+project_id = "roast-me-ai"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "storage", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.pooler]
+enabled = true
+port = 54329
+pool_mode = "transaction"
+
+[studio]
+enabled = true
+port = 54323
+
+# ─── Edge Functions ────────────────────────────────────────────────────────────
+[functions.roast-generator]
+verify_jwt = true
+
+[functions.roast-generator.imports]
+mapping = "https://esm.sh/"
+redirects = []
+
+[storage]
+enabled = true
+file_size_limit = "5MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:8081"
+additional_redirect_urls = ["https://localhost:8081"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+enable_signup = true
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = true

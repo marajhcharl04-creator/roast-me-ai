@@ -1,0 +1,514 @@
+import { useState, useCallback } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+  Alert,
+  ActivityIndicator,
+  TextInput,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system';
+import { useRouter } from 'expo-router';
+import { useAuth } from '@/hooks/useAuth';
+import { useSubscription } from '@/hooks/useSubscription';
+import { useRoast } from '@/hooks/useRoast';
+import { ROAST_PERSONALITIES, ROAST_COSTS, MAX_IMAGE_SIZE_BYTES, FREE_LIMITS, ALLOWED_IMAGE_TYPES } from '@/lib/constants';
+import CreditBadge from '@/components/CreditBadge';
+import PersonalityCard from '@/components/PersonalityCard';
+import UpgradeBanner from '@/components/UpgradeBanner';
+import type { RoastPersonality } from '@/lib/types';
+
+type UploadMode = 'photo' | 'text';
+
+export default function StudioScreen() {
+  const { user } = useAuth();
+  const { isPro, credits, canAfford } = useSubscription();
+  const { generateRoast, roasts, generating } = useRoast();
+  const router = useRouter();
+
+  const [mode, setMode] = useState<UploadMode>('text');
+  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [imageBase64, setImageBase64] = useState<string | null>(null);
+  const [inputText, setInputText] = useState('');
+  const [selectedPersonality, setSelectedPersonality] = useState<RoastPersonality>(ROAST_PERSONALITIES[0]);
+  const [intensity, setIntensity] = useState(3);
+  const [generatedRoasts, setGeneratedRoasts] = useState<string[]>([]);
+  const [currentRoastId, setCurrentRoastId] = useState<string | null>(null);
+  const [selectedRoast, setSelectedRoast] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const isGuest = !user;
+
+  const pickImage = useCallback(async () => {
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission Needed', 'Please allow photo library access to upload images.');
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      quality: 0.7,
+      base64: true,
+    });
+    if (!result.canceled && result.assets[0]) {
+      await processPickedImage(result.assets[0]);
+    }
+  }, []);
+
+  const takePhoto = useCallback(async () => {
+    const { status } = await ImagePicker.requestCameraPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert('Permission Needed', 'Please allow camera access to take photos.');
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      allowsEditing: true,
+      quality: 0.7,
+      base64: true,
+    });
+    if (!result.canceled && result.assets[0]) {
+      await processPickedImage(result.assets[0]);
+    }
+  }, []);
+
+  const processPickedImage = async (asset: ImagePicker.ImagePickerAsset) => {
+    setError(null);
+    // Size check
+    if (asset.fileSize && asset.fileSize > MAX_IMAGE_SIZE_BYTES) {
+      setError(`Image too large. Maximum size is 5MB. Your image is ${(asset.fileSize / 1024 / 1024).toFixed(1)}MB.`);
+      return;
+    }
+    // Type check via extension
+    const ext = asset.uri.split('.').pop()?.toLowerCase() ?? '';
+    const mimeMap: Record<string, string> = {
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      png: 'image/png',
+      webp: 'image/webp',
+      heic: 'image/heic',
+    };
+    const mime = mimeMap[ext];
+    if (!mime || !ALLOWED_IMAGE_TYPES.includes(mime)) {
+      setError('Unsupported image format. Please use JPEG, PNG, WebP, or HEIC.');
+      return;
+    }
+    setImageUri(asset.uri);
+    setImageBase64(asset.base64 ?? null);
+  };
+
+  const handleGenerate = async () => {
+    if (isGuest) {
+      Alert.alert('Sign In Required', 'Create a free account to start roasting.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign Up', onPress: () => router.push('/(auth)/register') },
+      ]);
+      return;
+    }
+    setError(null);
+    setGeneratedRoasts([]);
+    setSelectedRoast(null);
+    setCurrentRoastId(null);
+
+    const cost = mode === 'photo' ? ROAST_COSTS.photo : ROAST_COSTS.text;
+
+    // Client-side credit pre-check (server enforces too)
+    if (!canAfford(mode)) {
+      if (!isPro) {
+        router.push('/paywall');
+      } else {
+        setError(`Not enough credits. This roast costs ${cost} credits.`);
+      }
+      return;
+    }
+
+    if (mode === 'photo' && !imageUri) {
+      setError('Please select a photo first.');
+      return;
+    }
+    if (mode === 'text' && !inputText.trim()) {
+      setError('Please enter some text to roast.');
+      return;
+    }
+
+    const params = {
+      roast_type: mode,
+      personality_id: selectedPersonality.id,
+      intensity,
+      ...(mode === 'text' && { input_text: inputText.trim() }),
+      ...(mode === 'photo' && imageBase64 && { image_base64: imageBase64 }),
+    };
+
+    const result = await generateRoast(params);
+    if (result.error) {
+      if (result.error.includes('credits')) {
+        router.push('/paywall');
+      } else {
+        setError(result.error);
+      }
+    } else {
+      setGeneratedRoasts(result.roasts ?? []);
+      setCurrentRoastId(result.roast_id ?? null);
+    }
+  };
+
+  const intensityLabels = ['', 'Mild', 'Light', 'Medium', 'Spicy', '🔥 Savage'];
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        {/* Header */}
+        <View style={styles.headerRow}>
+          <Text style={styles.title}>Roast Studio</Text>
+          <CreditBadge credits={credits} isPro={isPro} />
+        </View>
+
+        {/* Guest banner */}
+        {isGuest && (
+          <View style={styles.guestBanner}>
+            <Text style={styles.guestBannerText}>
+              🎭 Sign in to generate and save roasts
+            </Text>
+          </View>
+        )}
+
+        {/* Mode selector */}
+        <View style={styles.modeRow}>
+          <TouchableOpacity
+            style={[styles.modeBtn, mode === 'photo' && styles.modeBtnActive]}
+            onPress={() => { setMode('photo'); setGeneratedRoasts([]); setError(null); }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: mode === 'photo' }}
+          >
+            <Text style={[styles.modeBtnText, mode === 'photo' && styles.modeBtnTextActive]}>
+              📷 Photo Roast
+            </Text>
+            <Text style={[styles.modeCost, mode === 'photo' && styles.modeCostActive]}>
+              {ROAST_COSTS.photo} credits
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.modeBtn, mode === 'text' && styles.modeBtnActive]}
+            onPress={() => { setMode('text'); setGeneratedRoasts([]); setError(null); }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: mode === 'text' }}
+          >
+            <Text style={[styles.modeBtnText, mode === 'text' && styles.modeBtnTextActive]}>
+              ✏️ Text Roast
+            </Text>
+            <Text style={[styles.modeCost, mode === 'text' && styles.modeCostActive]}>
+              {ROAST_COSTS.text} credits
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Photo upload */}
+        {mode === 'photo' && (
+          <View style={styles.section}>
+            {imageUri ? (
+              <View style={styles.imagePreviewWrap}>
+                <Image source={{ uri: imageUri }} style={styles.imagePreview} />
+                <TouchableOpacity
+                  style={styles.changeImageBtn}
+                  onPress={() => { setImageUri(null); setImageBase64(null); }}
+                >
+                  <Text style={styles.changeImageText}>Change Photo</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.uploadRow}>
+                <TouchableOpacity
+                  style={styles.uploadBtn}
+                  onPress={takePhoto}
+                  accessibilityLabel="Take a photo"
+                >
+                  <Text style={styles.uploadBtnEmoji}>📸</Text>
+                  <Text style={styles.uploadBtnText}>Camera</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.uploadBtn}
+                  onPress={pickImage}
+                  accessibilityLabel="Pick from gallery"
+                >
+                  <Text style={styles.uploadBtnEmoji}>🖼️</Text>
+                  <Text style={styles.uploadBtnText}>Gallery</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+            <Text style={styles.uploadHint}>Max 5MB · JPEG, PNG, WebP, HEIC</Text>
+          </View>
+        )}
+
+        {/* Text input */}
+        {mode === 'text' && (
+          <View style={styles.section}>
+            <Text style={styles.sectionLabel}>What should we roast?</Text>
+            <TextInput
+              style={styles.textArea}
+              placeholder="Describe yourself, a situation, or someone who gave you permission to get roasted..."
+              placeholderTextColor="#9CA3AF"
+              value={inputText}
+              onChangeText={setInputText}
+              multiline
+              maxLength={500}
+              textAlignVertical="top"
+            />
+            <Text style={styles.charCount}>{inputText.length}/500</Text>
+          </View>
+        )}
+
+        {/* Personality selector */}
+        <Text style={styles.sectionLabel}>Choose Personality</Text>
+        <View style={styles.personalityGrid}>
+          {ROAST_PERSONALITIES.map((p) => (
+            <PersonalityCard
+              key={p.id}
+              personality={p}
+              selected={selectedPersonality.id === p.id}
+              onSelect={setSelectedPersonality}
+            />
+          ))}
+        </View>
+
+        {/* Intensity slider */}
+        <Text style={styles.sectionLabel}>
+          Intensity: <Text style={styles.intensityLabel}>{intensityLabels[intensity]}</Text>
+        </Text>
+        <View style={styles.intensityRow}>
+          {[1, 2, 3, 4, 5].map((v) => (
+            <TouchableOpacity
+              key={v}
+              style={[
+                styles.intensityBtn,
+                intensity >= v && styles.intensityBtnActive,
+                intensity === v && styles.intensityBtnCurrent,
+              ]}
+              onPress={() => setIntensity(v)}
+              accessibilityRole="button"
+              accessibilityLabel={`Intensity ${v}: ${intensityLabels[v]}`}
+            >
+              <Text style={styles.intensityBtnText}>{v}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={styles.intensityLabelRow}>
+          <Text style={styles.intensityEdge}>Mild 🌶️</Text>
+          <Text style={styles.intensityEdge}>Savage 🔥</Text>
+        </View>
+
+        {/* Error display */}
+        {error && (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        )}
+
+        {/* Generate button */}
+        <TouchableOpacity
+          style={[styles.generateBtn, (generating || isGuest) && styles.generateBtnDisabled]}
+          onPress={handleGenerate}
+          disabled={generating}
+          accessibilityRole="button"
+          accessibilityLabel="Generate roast"
+        >
+          {generating ? (
+            <ActivityIndicator color="#FFFFFF" size="small" />
+          ) : (
+            <Text style={styles.generateBtnText}>🔥 Generate Roast</Text>
+          )}
+        </TouchableOpacity>
+
+        {/* Generated roasts */}
+        {generatedRoasts.length > 0 && (
+          <View style={styles.resultsSection}>
+            <Text style={styles.resultsTitle}>Choose your roast:</Text>
+            {generatedRoasts.map((roastText, i) => (
+              <TouchableOpacity
+                key={i}
+                style={[
+                  styles.roastOption,
+                  selectedRoast === roastText && styles.roastOptionSelected,
+                ]}
+                onPress={() => setSelectedRoast(roastText)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedRoast === roastText }}
+              >
+                <View style={styles.roastOptionHeader}>
+                  <Text style={styles.roastOptionNum}>{i + 1}</Text>
+                  {selectedRoast === roastText && (
+                    <Text style={styles.roastOptionCheck}>✓ Selected</Text>
+                  )}
+                </View>
+                <Text style={styles.roastOptionText}>{roastText}</Text>
+              </TouchableOpacity>
+            ))}
+
+            {selectedRoast && currentRoastId && (
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={[styles.actionBtn, styles.actionBtnPrimary]}
+                  onPress={() =>
+                    router.push({ pathname: '/roast-card', params: { roastId: currentRoastId } })
+                  }
+                >
+                  <Text style={styles.actionBtnText}>🎴 Create Card</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* Upgrade banner */}
+        {!isPro && !user && (
+          <UpgradeBanner
+            onUpgrade={() => router.push('/paywall')}
+          />
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#0F0F0F' },
+  scroll: { flex: 1 },
+  content: { padding: 20, paddingBottom: 60 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
+  title: { fontSize: 26, fontWeight: '800', color: '#FFFFFF' },
+  guestBanner: {
+    backgroundColor: '#1A1A1A',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#8B5CF6',
+  },
+  guestBannerText: { color: '#C4B5FD', fontSize: 14, textAlign: 'center' },
+  modeRow: { flexDirection: 'row', gap: 12, marginBottom: 20 },
+  modeBtn: {
+    flex: 1,
+    backgroundColor: '#1A1A1A',
+    borderRadius: 12,
+    padding: 14,
+    borderWidth: 1.5,
+    borderColor: '#2D2D2D',
+    alignItems: 'center',
+  },
+  modeBtnActive: { borderColor: '#FF6B2B', backgroundColor: '#2A1A0E' },
+  modeBtnText: { color: '#9CA3AF', fontSize: 15, fontWeight: '600' },
+  modeBtnTextActive: { color: '#FF6B2B' },
+  modeCost: { color: '#6B7280', fontSize: 11, marginTop: 2 },
+  modeCostActive: { color: '#FF9A6B' },
+  section: { marginBottom: 20 },
+  sectionLabel: { color: '#9CA3AF', fontSize: 14, fontWeight: '600', marginBottom: 10, marginTop: 8 },
+  imagePreviewWrap: { alignItems: 'center' },
+  imagePreview: { width: '100%', height: 240, borderRadius: 14, resizeMode: 'cover' },
+  changeImageBtn: {
+    marginTop: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 20,
+    backgroundColor: '#1A1A1A',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#3D3D3D',
+  },
+  changeImageText: { color: '#9CA3AF', fontWeight: '600', fontSize: 13 },
+  uploadRow: { flexDirection: 'row', gap: 12 },
+  uploadBtn: {
+    flex: 1,
+    backgroundColor: '#1A1A1A',
+    borderRadius: 14,
+    padding: 24,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#2D2D2D',
+    borderStyle: 'dashed',
+  },
+  uploadBtnEmoji: { fontSize: 32 },
+  uploadBtnText: { color: '#9CA3AF', fontSize: 14, fontWeight: '600', marginTop: 8 },
+  uploadHint: { color: '#6B7280', fontSize: 11, textAlign: 'center', marginTop: 8 },
+  textArea: {
+    backgroundColor: '#1A1A1A',
+    borderRadius: 12,
+    padding: 14,
+    color: '#FFFFFF',
+    fontSize: 15,
+    minHeight: 110,
+    borderWidth: 1,
+    borderColor: '#2D2D2D',
+    lineHeight: 22,
+  },
+  charCount: { color: '#6B7280', fontSize: 11, textAlign: 'right', marginTop: 4 },
+  personalityGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    marginBottom: 20,
+  },
+  intensityRow: { flexDirection: 'row', gap: 10, marginBottom: 6 },
+  intensityBtn: {
+    flex: 1,
+    backgroundColor: '#1A1A1A',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#2D2D2D',
+  },
+  intensityBtnActive: { borderColor: '#FF6B2B', backgroundColor: '#2A1A0E' },
+  intensityBtnCurrent: { backgroundColor: '#FF6B2B', borderColor: '#FF6B2B' },
+  intensityBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+  intensityLabelRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 },
+  intensityEdge: { color: '#6B7280', fontSize: 12 },
+  intensityLabel: { color: '#FF6B2B' },
+  errorBox: {
+    backgroundColor: '#3A1515',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 14,
+    borderLeftWidth: 3,
+    borderLeftColor: '#FF4444',
+  },
+  errorText: { color: '#FF8888', fontSize: 14 },
+  generateBtn: {
+    backgroundColor: '#FF6B2B',
+    borderRadius: 14,
+    paddingVertical: 16,
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  generateBtnDisabled: { opacity: 0.6 },
+  generateBtnText: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
+  resultsSection: { marginBottom: 24 },
+  resultsTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '700', marginBottom: 14 },
+  roastOption: {
+    backgroundColor: '#1A1A1A',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1.5,
+    borderColor: '#2D2D2D',
+  },
+  roastOptionSelected: { borderColor: '#FF6B2B', backgroundColor: '#2A1A0E' },
+  roastOptionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  roastOptionNum: {
+    color: '#FF6B2B',
+    fontSize: 13,
+    fontWeight: '800',
+    backgroundColor: '#2A1A0E',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  roastOptionCheck: { color: '#FF6B2B', fontSize: 12, fontWeight: '700' },
+  roastOptionText: { color: '#E5E7EB', fontSize: 15, lineHeight: 22 },
+  actionRow: { gap: 10, marginTop: 10 },
+  actionBtn: { borderRadius: 10, paddingVertical: 13, alignItems: 'center' },
+  actionBtnPrimary: { backgroundColor: '#8B5CF6' },
+  actionBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
+});

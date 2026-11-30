@@ -1,0 +1,43 @@
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native build directories
+ios/
+android/
+
+# Secrets
+.env
+.env.local
+.env.*.local
+
+# npm/yarn
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.pnp.*
+.npm/
+
+# Supabase
+supabase/.temp/
+supabase/.branches/
+supabase/.env
+
+# EAS
+.eas/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+*.pem
+*.key
+
+# TypeScript
+*.tsbuildinfo
+
+# Testing
+coverage/
