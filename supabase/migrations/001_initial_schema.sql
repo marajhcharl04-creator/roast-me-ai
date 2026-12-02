@@ -4,7 +4,8 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 
 -- ─── Extensions ─────────────────────────────────────────────────────────────
-create extension if not exists "uuid-ossp";
+-- gen_random_uuid() is built-in on Supabase hosted Postgres (pgcrypto).
+-- uuid-ossp is not required.
 
 -- ─── PROFILES ────────────────────────────────────────────────────────────────
 create table if not exists public.profiles (
@@ -19,7 +20,7 @@ create table if not exists public.profiles (
 
 -- ─── SUBSCRIPTIONS ───────────────────────────────────────────────────────────
 create table if not exists public.subscriptions (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null unique references auth.users(id) on delete cascade,
   status text not null default 'free'
     check (status in ('free', 'pro', 'cancelled')),
@@ -35,7 +36,7 @@ create table if not exists public.subscriptions (
 
 -- ─── ROASTS ──────────────────────────────────────────────────────────────────
 create table if not exists public.roasts (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   roast_type text not null check (roast_type in ('photo', 'text')),
   personality_id text not null,
@@ -50,7 +51,7 @@ create table if not exists public.roasts (
 
 -- ─── ROAST BATTLES ──────────────────────────────────────────────────────────
 create table if not exists public.roast_battles (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   challenger_id uuid not null references auth.users(id) on delete cascade,
   opponent_id uuid not null references auth.users(id) on delete cascade,
   challenger_roast_id uuid references public.roasts(id) on delete set null,
@@ -67,7 +68,7 @@ create table if not exists public.roast_battles (
 
 -- ─── USAGE RECORDS ──────────────────────────────────────────────────────────
 create table if not exists public.usage_records (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   action_type text not null,
   credits_used integer not null default 0,
@@ -79,7 +80,7 @@ create table if not exists public.usage_records (
 
 -- ─── REPORTS ────────────────────────────────────────────────────────────────
 create table if not exists public.reports (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   reporter_id uuid not null references auth.users(id) on delete cascade,
   reported_user_id uuid references auth.users(id) on delete set null,
   roast_id uuid references public.roasts(id) on delete set null,
