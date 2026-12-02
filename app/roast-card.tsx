@@ -8,6 +8,9 @@ import {
   ActivityIndicator,
   Share,
   Platform,
+  Modal,
+  TextInput,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -26,6 +29,9 @@ export default function RoastCardScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [reportReason, setReportReason] = useState('');
+  const [reporting, setReporting] = useState(false);
   const cardRef = useRef<View>(null);
 
   useEffect(() => {
@@ -99,6 +105,34 @@ export default function RoastCardScreen() {
       // Silently ignore — user cancelled dialog or capability unavailable
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleReport = async () => {
+    if (reportReason.trim().length < 10) {
+      Alert.alert('Too Short', 'Please describe the issue in at least 10 characters.');
+      return;
+    }
+    setReporting(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const userId = sessionData.session?.user?.id;
+      if (!userId) throw new Error('Not authenticated');
+      const { error: insertErr } = await supabase.from('reports').insert({
+        reporter_id: userId,
+        roast_id: roast?.id ?? null,
+        reported_user_id: roast?.user_id ?? null,
+        reason: reportReason.trim(),
+        status: 'pending',
+      });
+      if (insertErr) throw insertErr;
+      setShowReport(false);
+      setReportReason('');
+      Alert.alert('Report Submitted', 'Thank you. Our team will review this content within 24 hours.');
+    } catch (err) {
+      Alert.alert('Error', 'Failed to submit report. Please try again.');
+    } finally {
+      setReporting(false);
     }
   };
 
@@ -185,6 +219,16 @@ export default function RoastCardScreen() {
             <Text style={styles.actionBtnEmoji}>💾</Text>
             <Text style={styles.actionBtnLabel}>{saving ? 'Saving…' : 'Save'}</Text>
           </TouchableOpacity>
+          {user && (
+            <TouchableOpacity
+              style={styles.actionBtn}
+              onPress={() => setShowReport(true)}
+              accessibilityLabel="Report content"
+            >
+              <Text style={styles.actionBtnEmoji}>🚩</Text>
+              <Text style={styles.actionBtnLabel}>Report</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Other roast options */}
@@ -199,6 +243,54 @@ export default function RoastCardScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* Report modal */}
+      <Modal
+        visible={showReport}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowReport(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <Text style={styles.modalTitle}>🚩 Report Content</Text>
+            <Text style={styles.modalSubtitle}>
+              Describe why this content is inappropriate. We review all reports within 24 hours.
+            </Text>
+            <TextInput
+              style={styles.reportInput}
+              placeholder="e.g. This content targets a protected characteristic..."
+              placeholderTextColor="#6B7280"
+              value={reportReason}
+              onChangeText={setReportReason}
+              multiline
+              maxLength={500}
+              textAlignVertical="top"
+              autoFocus
+            />
+            <Text style={styles.charCount}>{reportReason.length}/500</Text>
+            <View style={styles.modalBtns}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => { setShowReport(false); setReportReason(''); }}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.reportBtn, reporting && styles.btnDisabled]}
+                onPress={handleReport}
+                disabled={reporting}
+              >
+                {reporting ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.reportBtnText}>Submit</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -283,4 +375,48 @@ const styles = StyleSheet.create({
   },
   alternatesTitle: { color: '#9CA3AF', fontSize: 13, fontWeight: '700', marginBottom: 10 },
   alternateText: { color: '#D1D5DB', fontSize: 14, lineHeight: 22, marginBottom: 8 },
+  // Report modal
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.65)',
+  },
+  modalSheet: {
+    backgroundColor: '#1A1A1A',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 24,
+    paddingBottom: 48,
+  },
+  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginBottom: 6 },
+  modalSubtitle: { color: '#9CA3AF', fontSize: 13, lineHeight: 18, marginBottom: 14 },
+  reportInput: {
+    backgroundColor: '#0F0F0F',
+    borderRadius: 10,
+    padding: 12,
+    color: '#FFFFFF',
+    fontSize: 14,
+    borderWidth: 1,
+    borderColor: '#2D2D2D',
+    minHeight: 100,
+  },
+  charCount: { color: '#6B7280', fontSize: 11, textAlign: 'right', marginTop: 4, marginBottom: 16 },
+  modalBtns: { flexDirection: 'row', gap: 10 },
+  cancelBtn: {
+    flex: 1,
+    backgroundColor: '#2D2D2D',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  cancelBtnText: { color: '#9CA3AF', fontWeight: '700', fontSize: 14 },
+  reportBtn: {
+    flex: 2,
+    backgroundColor: '#FF4444',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  reportBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  btnDisabled: { opacity: 0.6 },
 });

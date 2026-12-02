@@ -12,12 +12,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
 import { useRoast } from '@/hooks/useRoast';
-import { ROAST_PERSONALITIES, ROAST_COSTS, MAX_IMAGE_SIZE_BYTES, FREE_LIMITS, ALLOWED_IMAGE_TYPES } from '@/lib/constants';
+import { supabase } from '@/lib/supabase';
+import { ROAST_PERSONALITIES, ROAST_COSTS, MAX_IMAGE_SIZE_BYTES, ALLOWED_IMAGE_TYPES } from '@/lib/constants';
 import CreditBadge from '@/components/CreditBadge';
 import PersonalityCard from '@/components/PersonalityCard';
 import UpgradeBanner from '@/components/UpgradeBanner';
@@ -28,12 +28,11 @@ type UploadMode = 'photo' | 'text';
 export default function StudioScreen() {
   const { user } = useAuth();
   const { isPro, credits, canAfford } = useSubscription();
-  const { generateRoast, roasts, generating } = useRoast();
+  const { generateRoast, selectRoast, roasts, generating } = useRoast();
   const router = useRouter();
 
   const [mode, setMode] = useState<UploadMode>('text');
   const [imageUri, setImageUri] = useState<string | null>(null);
-  const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
   const [selectedPersonality, setSelectedPersonality] = useState<RoastPersonality>(ROAST_PERSONALITIES[0]);
   const [intensity, setIntensity] = useState(3);
@@ -41,6 +40,7 @@ export default function StudioScreen() {
   const [currentRoastId, setCurrentRoastId] = useState<string | null>(null);
   const [selectedRoast, setSelectedRoast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
 
   const isGuest = !user;
 
@@ -54,7 +54,6 @@ export default function StudioScreen() {
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       quality: 0.7,
-      base64: true,
     });
     if (!result.canceled && result.assets[0]) {
       await processPickedImage(result.assets[0]);
@@ -70,7 +69,6 @@ export default function StudioScreen() {
     const result = await ImagePicker.launchCameraAsync({
       allowsEditing: true,
       quality: 0.7,
-      base64: true,
     });
     if (!result.canceled && result.assets[0]) {
       await processPickedImage(result.assets[0]);
@@ -79,19 +77,14 @@ export default function StudioScreen() {
 
   const processPickedImage = async (asset: ImagePicker.ImagePickerAsset) => {
     setError(null);
-    // Size check
     if (asset.fileSize && asset.fileSize > MAX_IMAGE_SIZE_BYTES) {
       setError(`Image too large. Maximum size is 5MB. Your image is ${(asset.fileSize / 1024 / 1024).toFixed(1)}MB.`);
       return;
     }
-    // Type check via extension
     const ext = asset.uri.split('.').pop()?.toLowerCase() ?? '';
     const mimeMap: Record<string, string> = {
-      jpg: 'image/jpeg',
-      jpeg: 'image/jpeg',
-      png: 'image/png',
-      webp: 'image/webp',
-      heic: 'image/heic',
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
+      webp: 'image/webp', heic: 'image/heic',
     };
     const mime = mimeMap[ext];
     if (!mime || !ALLOWED_IMAGE_TYPES.includes(mime)) {
@@ -99,7 +92,6 @@ export default function StudioScreen() {
       return;
     }
     setImageUri(asset.uri);
-    setImageBase64(asset.base64 ?? null);
   };
 
   const handleGenerate = async () => {
@@ -136,12 +128,41 @@ export default function StudioScreen() {
       return;
     }
 
+    // For photo mode: upload the image to private storage first, then send
+    // the storage path to the Edge Function (keeps the request body small —
+    // the Edge Function downloads the image server-side via service role).
+    let imagePath: string | null = null;
+    if (mode === 'photo' && imageUri && user) {
+      setUploading(true);
+      try {
+        const fileExt = imageUri.split('.').pop()?.toLowerCase() ?? 'jpg';
+        imagePath = `${user.id}/${Date.now()}.${fileExt}`;
+
+        const { error: uploadErr } = await supabase.storage
+          .from('roast-images')
+          .upload(imagePath, {
+            uri: imageUri,
+            contentType: `image/${fileExt === 'jpg' ? 'jpeg' : fileExt}`,
+          } as never, { upsert: false });
+        if (uploadErr) throw uploadErr;
+      } catch (err) {
+        setUploading(false);
+        setError(
+          err instanceof Error
+            ? `Image upload failed: ${err.message}`
+            : 'Image upload failed. Please try again.'
+        );
+        return;
+      }
+      setUploading(false);
+    }
+
     const params = {
       roast_type: mode,
       personality_id: selectedPersonality.id,
       intensity,
       ...(mode === 'text' && { input_text: inputText.trim() }),
-      ...(mode === 'photo' && imageBase64 && { image_base64: imageBase64 }),
+      ...(mode === 'photo' && imagePath && { image_path: imagePath }),
     };
 
     const result = await generateRoast(params);
@@ -215,7 +236,7 @@ export default function StudioScreen() {
                 <Image source={{ uri: imageUri }} style={styles.imagePreview} />
                 <TouchableOpacity
                   style={styles.changeImageBtn}
-                  onPress={() => { setImageUri(null); setImageBase64(null); }}
+                  onPress={() => { setImageUri(null); }}
                 >
                   <Text style={styles.changeImageText}>Change Photo</Text>
                 </TouchableOpacity>
@@ -310,13 +331,18 @@ export default function StudioScreen() {
 
         {/* Generate button */}
         <TouchableOpacity
-          style={[styles.generateBtn, (generating || isGuest) && styles.generateBtnDisabled]}
+          style={[styles.generateBtn, (generating || uploading || isGuest) && styles.generateBtnDisabled]}
           onPress={handleGenerate}
-          disabled={generating}
+          disabled={generating || uploading}
           accessibilityRole="button"
           accessibilityLabel="Generate roast"
         >
-          {generating ? (
+          {uploading ? (
+            <>
+              <ActivityIndicator color="#FFFFFF" size="small" />
+              <Text style={styles.generateBtnText}> Uploading…</Text>
+            </>
+          ) : generating ? (
             <ActivityIndicator color="#FFFFFF" size="small" />
           ) : (
             <Text style={styles.generateBtnText}>🔥 Generate Roast</Text>
@@ -334,7 +360,13 @@ export default function StudioScreen() {
                   styles.roastOption,
                   selectedRoast === roastText && styles.roastOptionSelected,
                 ]}
-                onPress={() => setSelectedRoast(roastText)}
+                onPress={async () => {
+                  setSelectedRoast(roastText);
+                  // Persist selection to DB so roast-card and history reflect it
+                  if (currentRoastId) {
+                    await selectRoast(currentRoastId, roastText);
+                  }
+                }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: selectedRoast === roastText }}
               >

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -17,10 +17,30 @@ import { supabase } from '@/lib/supabase';
 
 export default function ProfileScreen() {
   const { user, profile, signOut, loading: authLoading } = useAuth();
-  const { isPro, credits, subscription } = useSubscription();
+  const { isPro, credits, subscription, downgradeToFree } = useSubscription();
   const { roasts } = useRoast();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [battlesWon, setBattlesWon] = useState(0);
   const router = useRouter();
+
+  // Real battles-won count from completed battles where this user is the winner
+  useEffect(() => {
+    if (!user) return;
+    (async () => {
+      try {
+        const { count, error } = await supabase
+          .from('roast_battles')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'completed')
+          .eq('winner_id', user.id);
+        if (error) throw error;
+        setBattlesWon(count ?? 0);
+      } catch (err) {
+        console.warn('[Profile] battles-won query failed:', err);
+        setBattlesWon(0);
+      }
+    })();
+  }, [user?.id]);
 
   if (!user) {
     return (
@@ -39,8 +59,6 @@ export default function ProfileScreen() {
   const initials = (profile?.display_name ?? profile?.username ?? user.email ?? '?')
     .slice(0, 2)
     .toUpperCase();
-
-  const battlesWon = 0; // Would come from a battles query in production
 
   const handleSignOut = () => {
     Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
@@ -69,27 +87,38 @@ export default function ProfileScreen() {
           style: 'destructive',
           onPress: async () => {
             try {
-              // Delete user data via Supabase; account deletion requires service_role
-              // in production — here we sign out and display info
-              await supabase.from('usage_records').delete().eq('user_id', user.id);
-              await supabase.from('roasts').delete().eq('user_id', user.id);
-              await supabase.from('subscriptions').delete().eq('user_id', user.id);
-              await supabase.from('profiles').delete().eq('id', user.id);
+              const { data: sessionData } = await supabase.auth.getSession();
+              const token = sessionData.session?.access_token;
+              if (!token) throw new Error('Not authenticated');
+
+              const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL as string;
+              const res = await fetch(`${supabaseUrl}/functions/v1/delete-account`, {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                  'Content-Type': 'application/json',
+                },
+              });
+
+              if (!res.ok) {
+                const body: { error?: string } = await res.json().catch(() => ({}));
+                throw new Error(body.error ?? `Deletion failed (${res.status})`);
+              }
+
               await supabase.auth.signOut();
-              Alert.alert(
-                'Account Deleted',
-                'Your data has been removed. The user auth record will be cleaned up server-side within 24h.'
-              );
+              Alert.alert('Account Deleted', 'Your account and all data have been removed.');
               router.replace('/(auth)/login');
             } catch (err) {
               Alert.alert(
                 'Error',
-                'Could not fully delete your account. Please contact support@roastmeai.app'
+                err instanceof Error
+                  ? err.message
+                  : 'Could not fully delete your account. Please contact support@roastmeai.app',
               );
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -164,7 +193,28 @@ export default function ProfileScreen() {
           <MenuButton
             emoji="💎"
             label={isPro ? 'Manage Subscription' : 'Upgrade to Pro'}
-            onPress={() => router.push('/paywall')}
+            onPress={() => {
+              if (isPro) {
+                Alert.alert(
+                  'Manage Subscription',
+                  'Your Pro subscription renews monthly. Cancel anytime via Google Play / web payment settings.\n\nFor testing: tap "Cancel Test Subscription" to revert to Free.',
+                  [
+                    { text: 'Keep Pro', style: 'cancel' },
+                    {
+                      text: 'Cancel Test Subscription',
+                      style: 'destructive',
+                      onPress: async () => {
+                        const { error } = await downgradeToFree(user.id);
+                        if (error) Alert.alert('Error', error);
+                        else Alert.alert('Subscription Cancelled', 'You have been moved to the Free plan.');
+                      },
+                    },
+                  ],
+                );
+              } else {
+                router.push('/paywall');
+              }
+            }}
             accent
           />
           <MenuButton

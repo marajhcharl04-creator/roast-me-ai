@@ -67,6 +67,7 @@ interface RoastRequest {
   intensity: number;
   input_text?: string;
   image_base64?: string;
+  image_path?: string;   // storage path in roast-images bucket (preferred)
 }
 
 interface OpenAIMessage {
@@ -104,7 +105,7 @@ async function callOpenAI(
   model: string,
   messages: OpenAIMessage[],
   isRetry: boolean
-): Promise<string[]> {
+): Promise<{ roasts: string[]; totalTokens: number }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25_000);
 
@@ -138,6 +139,7 @@ async function callOpenAI(
 
     const data = await res.json();
     const raw: string = data.choices?.[0]?.message?.content ?? '';
+    const totalTokens: number = data.usage?.total_tokens ?? 0;
 
     // Parse — model is instructed to reply with a JSON array (possibly
     // wrapped in an object like {"roasts": [...]})
@@ -166,7 +168,7 @@ async function callOpenAI(
     if (roasts.length === 0) {
       throw new Error('Generated roasts failed safety filter. Try again.');
     }
-    return roasts.slice(0, 5);
+    return { roasts: roasts.slice(0, 5), totalTokens };
   } finally {
     clearTimeout(timeout);
   }
@@ -200,6 +202,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const user = userData.user;
 
+    // ─── 1b. Check if user is banned ────────────────────────────────────────
+    const { data: profileData } = await createClient(SUPABASE_URL, SERVICE_ROLE_KEY)
+      .from('profiles')
+      .select('is_banned')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (profileData?.is_banned) {
+      return json({ error: 'Account suspended. Contact support@roastmeai.app' }, 403);
+    }
+
     // ─── 2. Parse & validate request ─────────────────────────────────────────
     const body = (await req.json()) as RoastRequest;
     const {
@@ -208,6 +220,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       intensity,
       input_text,
       image_base64,
+      image_path,
     } = body;
 
     if (!['photo', 'text'].includes(roast_type)) {
@@ -219,8 +232,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (roast_type === 'text' && (!input_text || input_text.trim().length === 0)) {
       return json({ error: 'input_text is required for text roasts' }, 400);
     }
-    if (roast_type === 'photo' && !image_base64) {
-      return json({ error: 'image_base64 is required for photo roasts' }, 400);
+    if (roast_type === 'photo' && !image_base64 && !image_path) {
+      return json({ error: 'image_base64 or image_path is required for photo roasts' }, 400);
     }
     if (input_text && !passesSafetyFilter(input_text)) {
       return json({ error: 'Input rejected by safety filter' }, 422);
@@ -248,7 +261,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    // ─── 4. Build prompts & call OpenAI ──────────────────────────────────────
+    // ─── 4. Resolve photo: use storage path (preferred) or fall back to raw base64
+    let resolvedImageBase64: string | null = image_base64 ?? null;
+    let storedImagePath: string | null = image_path ?? null;
+
+    if (roast_type === 'photo' && image_path && !image_base64) {
+      // Download from private storage using service_role
+      const { data: fileData, error: downloadErr } = await adminClient.storage
+        .from('roast-images')
+        .download(image_path);
+      if (downloadErr) {
+        return json({ error: `Failed to retrieve image: ${downloadErr.message}` }, 400);
+      }
+      // Convert blob → base64
+      const arrayBuffer = await fileData.arrayBuffer();
+      const uint8Array = new Uint8Array(arrayBuffer);
+      let binary = '';
+      uint8Array.forEach((b) => { binary += String.fromCharCode(b); });
+      const ext = image_path.split('.').pop()?.toLowerCase() ?? 'jpg';
+      const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+      resolvedImageBase64 = `data:${mime};base64,${btoa(binary)}`;
+    }
     const systemPrompt = buildSystemPrompt(personality_id, intensityLevel);
     const model = roast_type === 'photo' ? 'gpt-4o' : 'gpt-4o-mini';
 
@@ -270,6 +303,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } else {
       // Photo roast: vision message with the image (data URL)
       // Note: we roast the CONTENT/scene of the photo, never identify people.
+      const imageDataUrl = resolvedImageBase64!.startsWith('data:')
+        ? resolvedImageBase64!
+        : `data:image/jpeg;base64,${resolvedImageBase64}`;
       messages = [
         ...messages,
         {
@@ -282,9 +318,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             {
               type: 'image_url',
               image_url: {
-                url: image_base64!.startsWith('data:')
-                  ? image_base64
-                  : `data:image/jpeg;base64,${image_base64}`,
+                url: imageDataUrl,
               },
             },
           ],
@@ -292,7 +326,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       ];
     }
 
-    const roasts = await callOpenAI(model, messages, false);
+    const { roasts, totalTokens } = await callOpenAI(model, messages, false);
 
     // ─── 5. Deduct credits (server-side, atomic) ─────────────────────────────
     const { error: deductErr } = await adminClient.rpc('deduct_credits', {
@@ -313,6 +347,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         personality_id,
         intensity: intensityLevel,
         input_text: input_text?.slice(0, 2000) ?? null,
+        image_path: storedImagePath,
         roasts,
         credits_used: cost,
       })
@@ -322,13 +357,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (insertErr) throw insertErr;
 
     // ─── 7. Log usage record ─────────────────────────────────────────────────
-    const estTokens = 0; // populated from OpenAI usage if available
+    // Cost estimates: gpt-4o ~$0.005/1k input + $0.015/1k output; gpt-4o-mini ~$0.00015/1k
+    const costEstimate = model === 'gpt-4o'
+      ? +(totalTokens * 0.00001).toFixed(5)
+      : +(totalTokens * 0.000001).toFixed(6);
     await adminClient.from('usage_records').insert({
       user_id: user.id,
       action_type: `roast_${roast_type}`,
       credits_used: cost,
-      ai_tokens_used: estTokens,
-      ai_cost_estimate: roast_type === 'photo' ? 0.05 : 0.005,
+      ai_tokens_used: totalTokens,
+      ai_cost_estimate: costEstimate,
       metadata: {
         personality_id,
         intensity: intensityLevel,

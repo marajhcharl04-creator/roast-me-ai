@@ -7,9 +7,13 @@ import {
   Share,
   Alert,
   Image,
+  Modal,
+  TextInput,
+  ActivityIndicator,
 } from 'react-native';
 import { useRoastStore } from '@/hooks/useRoast';
 import { getPersonality } from '@/hooks/useRoast';
+import { supabase } from '@/lib/supabase';
 
 interface RoastCardProps {
   roastText: string;
@@ -17,6 +21,7 @@ interface RoastCardProps {
   timestamp: string;
   showActions?: boolean;
   roastId?: string;
+  reportedUserId?: string;
   photoUrl?: string | null;
   onOpen?: () => void;
   onDeleted?: () => void;
@@ -28,16 +33,20 @@ export default function RoastCard({
   timestamp,
   showActions = false,
   roastId,
+  reportedUserId,
   photoUrl,
   onOpen,
   onDeleted,
 }: RoastCardProps) {
   const { deleteRoast } = useRoastStore();
   const [expanded, setExpanded] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [reportReason, setReportReason] = useState('');
+  const [reporting, setReporting] = useState(false);
   const personality = getPersonality(personalityId);
+
   const TRUNCATE_LIMIT = 120;
   const isTruncatable = roastText.length > TRUNCATE_LIMIT;
-
   const displayText =
     expanded || !isTruncatable ? roastText : roastText.slice(0, TRUNCATE_LIMIT) + '…';
 
@@ -66,80 +75,174 @@ export default function RoastCard({
     ]);
   };
 
+  const handleReport = async () => {
+    if (reportReason.trim().length < 10) {
+      Alert.alert('Too Short', 'Please describe the issue in at least 10 characters.');
+      return;
+    }
+    setReporting(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const userId = sessionData.session?.user?.id;
+      if (!userId) {
+        Alert.alert('Sign in required', 'You need to be signed in to report content.');
+        setShowReport(false);
+        return;
+      }
+      const { error } = await supabase.from('reports').insert({
+        reporter_id: userId,
+        roast_id: roastId ?? null,
+        reported_user_id: reportedUserId ?? null,
+        reason: reportReason.trim(),
+        status: 'pending',
+      });
+      if (error) throw error;
+      setShowReport(false);
+      setReportReason('');
+      Alert.alert('Report Submitted', 'Thank you. Our team will review this content.');
+    } catch (err) {
+      Alert.alert('Error', 'Failed to submit report. Please try again.');
+    } finally {
+      setReporting(false);
+    }
+  };
+
   return (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={onOpen}
-      activeOpacity={onOpen ? 0.75 : 1}
-      accessibilityRole={onOpen ? 'button' : 'none'}
-      accessibilityLabel={`Roast by ${personality.name}`}
-    >
-      {/* Optional photo thumbnail */}
-      {photoUrl && <Image source={{ uri: photoUrl }} style={styles.thumbnail} />}
+    <>
+      <TouchableOpacity
+        style={styles.card}
+        onPress={onOpen}
+        activeOpacity={onOpen ? 0.75 : 1}
+        accessibilityRole={onOpen ? 'button' : 'none'}
+        accessibilityLabel={`Roast by ${personality.name}`}
+      >
+        {photoUrl && <Image source={{ uri: photoUrl }} style={styles.thumbnail} />}
 
-      <View style={styles.header}>
-        <Text style={styles.personality}>
-          {personality.emoji} {personality.name}
-        </Text>
-        <Text style={styles.timestamp}>
-          {new Date(timestamp).toLocaleDateString('en-ZA', {
-            month: 'short',
-            day: 'numeric',
-          })}
-        </Text>
-      </View>
-
-      <Text style={styles.roastText}>{displayText}</Text>
-
-      {isTruncatable && (
-        <TouchableOpacity
-          onPress={() => setExpanded(!expanded)}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Text style={styles.expandToggle}>
-            {expanded ? 'Show less' : 'Read more'}
+        <View style={styles.header}>
+          <Text style={styles.personality}>
+            {personality.emoji} {personality.name}
           </Text>
-        </TouchableOpacity>
-      )}
+          <Text style={styles.timestamp}>
+            {new Date(timestamp).toLocaleDateString('en-ZA', {
+              month: 'short',
+              day: 'numeric',
+            })}
+          </Text>
+        </View>
 
-      {showActions && (
-        <View style={styles.actions}>
+        <Text style={styles.roastText}>{displayText}</Text>
+
+        {isTruncatable && (
           <TouchableOpacity
-            style={styles.actionBtn}
-            onPress={handleShare}
-            accessibilityRole="button"
-            accessibilityLabel="Share roast"
+            onPress={() => setExpanded(!expanded)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Text style={styles.actionEmoji}>📤</Text>
-            <Text style={styles.actionLabel}>Share</Text>
+            <Text style={styles.expandToggle}>
+              {expanded ? 'Show less' : 'Read more'}
+            </Text>
           </TouchableOpacity>
+        )}
 
-          {onOpen && (
+        {showActions && (
+          <View style={styles.actions}>
             <TouchableOpacity
               style={styles.actionBtn}
-              onPress={onOpen}
+              onPress={handleShare}
               accessibilityRole="button"
-              accessibilityLabel="View roast card"
+              accessibilityLabel="Share roast"
             >
-              <Text style={styles.actionEmoji}>🎴</Text>
-              <Text style={styles.actionLabel}>Card</Text>
+              <Text style={styles.actionEmoji}>📤</Text>
+              <Text style={styles.actionLabel}>Share</Text>
             </TouchableOpacity>
-          )}
 
-          {roastId && (
-            <TouchableOpacity
-              style={[styles.actionBtn, styles.actionDelete]}
-              onPress={handleDelete}
-              accessibilityRole="button"
-              accessibilityLabel="Delete roast"
-            >
-              <Text style={styles.actionEmoji}>🗑️</Text>
-              <Text style={[styles.actionLabel, styles.deleteLabel]}>Delete</Text>
-            </TouchableOpacity>
-          )}
+            {onOpen && (
+              <TouchableOpacity
+                style={styles.actionBtn}
+                onPress={onOpen}
+                accessibilityRole="button"
+                accessibilityLabel="View roast card"
+              >
+                <Text style={styles.actionEmoji}>🎴</Text>
+                <Text style={styles.actionLabel}>Card</Text>
+              </TouchableOpacity>
+            )}
+
+            {(roastId || reportedUserId) && (
+              <TouchableOpacity
+                style={styles.actionBtn}
+                onPress={() => setShowReport(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Report content"
+              >
+                <Text style={styles.actionEmoji}>🚩</Text>
+                <Text style={styles.actionLabel}>Report</Text>
+              </TouchableOpacity>
+            )}
+
+            {roastId && (
+              <TouchableOpacity
+                style={[styles.actionBtn, styles.actionDelete]}
+                onPress={handleDelete}
+                accessibilityRole="button"
+                accessibilityLabel="Delete roast"
+              >
+                <Text style={styles.actionEmoji}>🗑️</Text>
+                <Text style={[styles.actionLabel, styles.deleteLabel]}>Delete</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+      </TouchableOpacity>
+
+      {/* Report modal */}
+      <Modal
+        visible={showReport}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setShowReport(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <Text style={styles.modalTitle}>🚩 Report Content</Text>
+            <Text style={styles.modalSubtitle}>
+              Describe why this content is inappropriate. We review all reports within 24 hours.
+            </Text>
+            <TextInput
+              style={styles.reportInput}
+              placeholder="e.g. This targets a protected characteristic..."
+              placeholderTextColor="#6B7280"
+              value={reportReason}
+              onChangeText={setReportReason}
+              multiline
+              maxLength={500}
+              textAlignVertical="top"
+              autoFocus
+            />
+            <Text style={styles.charCount}>{reportReason.length}/500</Text>
+
+            <View style={styles.modalBtns}>
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={() => { setShowReport(false); setReportReason(''); }}
+              >
+                <Text style={styles.cancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.reportBtn, reporting && styles.btnDisabled]}
+                onPress={handleReport}
+                disabled={reporting}
+              >
+                {reporting ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.reportBtnText}>Submit Report</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
-      )}
-    </TouchableOpacity>
+      </Modal>
+    </>
   );
 }
 
@@ -178,6 +281,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#2D2D2D',
     paddingTop: 10,
+    flexWrap: 'wrap',
   },
   actionBtn: {
     flexDirection: 'row',
@@ -192,4 +296,59 @@ const styles = StyleSheet.create({
   actionEmoji: { fontSize: 14 },
   actionLabel: { color: '#9CA3AF', fontSize: 12, fontWeight: '600' },
   deleteLabel: { color: '#FF6666' },
+  // Report modal
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.65)',
+  },
+  modalSheet: {
+    backgroundColor: '#1A1A1A',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 24,
+    paddingBottom: 48,
+  },
+  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginBottom: 6 },
+  modalSubtitle: {
+    color: '#9CA3AF',
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  reportInput: {
+    backgroundColor: '#0F0F0F',
+    borderRadius: 10,
+    padding: 12,
+    color: '#FFFFFF',
+    fontSize: 14,
+    borderWidth: 1,
+    borderColor: '#2D2D2D',
+    minHeight: 100,
+  },
+  charCount: {
+    color: '#6B7280',
+    fontSize: 11,
+    textAlign: 'right',
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  modalBtns: { flexDirection: 'row', gap: 10 },
+  cancelBtn: {
+    flex: 1,
+    backgroundColor: '#2D2D2D',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  cancelBtnText: { color: '#9CA3AF', fontWeight: '700', fontSize: 14 },
+  reportBtn: {
+    flex: 2,
+    backgroundColor: '#FF4444',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  reportBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  btnDisabled: { opacity: 0.6 },
 });

@@ -90,7 +90,7 @@ export default function AdminDashboard() {
           subscription_status: (sub?.status as 'free' | 'pro' | 'cancelled') ?? 'free',
           credits_remaining: sub?.credits_remaining ?? 0,
           roast_count: roastCount,
-          is_banned: false,
+          is_banned: (p.is_banned as boolean) ?? false,
           created_at: p.created_at as string,
         };
       });
@@ -113,25 +113,48 @@ export default function AdminDashboard() {
     loadData();
   };
 
-  const handleBanToggle = async (user: AdminUser) => {
-    // Ban would typically disable the auth.users record via service_role
+  const handleBanToggle = async (adminUser: AdminUser) => {
     Alert.alert(
-      `${user.is_banned ? 'Unban' : 'Ban'} @${user.username}`,
-      `This requires a service_role Edge Function to modify auth.users. In production, call a secure admin Edge Function.`,
-      [{ text: 'OK' }]
+      `${adminUser.is_banned ? 'Unban' : 'Ban'} @${adminUser.username}`,
+      adminUser.is_banned
+        ? 'This will re-enable the account.'
+        : 'This will ban the account. The user will no longer be able to sign in.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: adminUser.is_banned ? 'Unban' : 'Ban',
+          style: adminUser.is_banned ? 'default' : 'destructive',
+          onPress: async () => {
+            try {
+              const { error } = await supabase
+                .from('profiles')
+                .update({ is_banned: !adminUser.is_banned })
+                .eq('id', adminUser.id);
+              if (error) throw error;
+              setUsers((prev) =>
+                prev.map((u) =>
+                  u.id === adminUser.id ? { ...u, is_banned: !adminUser.is_banned } : u
+                )
+              );
+            } catch (err) {
+              Alert.alert('Error', 'Failed to update ban status.');
+            }
+          },
+        },
+      ]
     );
   };
 
-  const handleDismissReport = async (reportId: string) => {
+  const handleDismissReport = async (reportId: string, newStatus: 'reviewed' | 'dismissed' = 'dismissed') => {
     try {
       const { error } = await supabase
         .from('reports')
-        .update({ status: 'dismissed' })
+        .update({ status: newStatus })
         .eq('id', reportId);
       if (error) throw error;
       setReports((prev) => prev.filter((r) => r.id !== reportId));
     } catch (err) {
-      Alert.alert('Error', 'Failed to dismiss report.');
+      Alert.alert('Error', 'Failed to update report.');
     }
   };
 
@@ -217,12 +240,20 @@ export default function AdminDashboard() {
               <Text style={styles.reportDate}>
                 {new Date(r.created_at).toLocaleDateString()}
               </Text>
-              <TouchableOpacity
-                style={styles.dismissBtn}
-                onPress={() => handleDismissReport(r.id)}
-              >
-                <Text style={styles.dismissBtnText}>Dismiss</Text>
-              </TouchableOpacity>
+              <View style={styles.reportActions}>
+                <TouchableOpacity
+                  style={styles.dismissBtn}
+                  onPress={() => handleDismissReport(r.id, 'reviewed')}
+                >
+                  <Text style={styles.dismissBtnText}>✓ Reviewed</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.dismissBtn, styles.dismissBtnAlt]}
+                  onPress={() => handleDismissReport(r.id, 'dismissed')}
+                >
+                  <Text style={styles.dismissBtnText}>✕ Dismiss</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ))
         )}
@@ -242,8 +273,15 @@ export default function AdminDashboard() {
         {filteredUsers.map((u) => (
           <View key={u.id} style={styles.userCard}>
             <View style={styles.userInfo}>
-              <Text style={styles.userUsername}>@{u.username}</Text>
-              <Text style={styles.userEmail}>{u.email}</Text>
+              <View style={styles.userNameRow}>
+                <Text style={styles.userUsername}>@{u.username}</Text>
+                {u.is_banned && (
+                  <View style={styles.bannedBadge}>
+                    <Text style={styles.bannedBadgeText}>BANNED</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={styles.userEmail}>{u.email || '—'}</Text>
               <View style={styles.userMeta}>
                 <Text
                   style={[
@@ -355,12 +393,15 @@ const styles = StyleSheet.create({
   },
   reportReason: { color: '#FFFFFF', fontSize: 14 },
   reportDate: { color: '#9CA3AF', fontSize: 11 },
+  reportActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   dismissBtn: {
+    flex: 1,
     backgroundColor: '#2D2D2D',
     borderRadius: 6,
-    paddingVertical: 6,
+    paddingVertical: 7,
     alignItems: 'center',
   },
+  dismissBtnAlt: { backgroundColor: '#1A1A2A' },
   dismissBtnText: { color: '#9CA3AF', fontSize: 12, fontWeight: '600' },
   searchInput: {
     backgroundColor: '#1A1A1A',
@@ -385,6 +426,14 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   userInfo: { flex: 1, gap: 2 },
+  userNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  bannedBadge: {
+    backgroundColor: '#7A1A1A',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  bannedBadgeText: { color: '#FF6666', fontSize: 9, fontWeight: '800' },
   userUsername: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   userEmail: { color: '#9CA3AF', fontSize: 12 },
   userMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },

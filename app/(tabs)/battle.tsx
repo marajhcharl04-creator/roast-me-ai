@@ -9,33 +9,51 @@ import {
   Alert,
   ActivityIndicator,
   RefreshControl,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
-import { useRoast } from '@/hooks/useRoast';
 import { ROAST_PERSONALITIES, ROAST_COSTS } from '@/lib/constants';
 import { supabase } from '@/lib/supabase';
 import { getPersonality } from '@/hooks/useRoast';
 import type { RoastBattle } from '@/lib/types';
 
+// ─── Enriched battle type (includes profile + vote info) ─────────────────────
+type BattleWithDetails = RoastBattle & {
+  challenger_username?: string;
+  opponent_username?: string;
+  user_has_voted?: boolean;
+};
+
 export default function BattleScreen() {
-  const { user, profile } = useAuth();
-  const { isPro, credits, canAfford, checkStatus } = useSubscription();
-  const { roasts, loadHistory } = useRoast();
+  const { user } = useAuth();
+  const { isPro, credits, canAfford, refreshCredits } = useSubscription();
   const router = useRouter();
 
-  const [battles, setBattles] = useState<RoastBattle[]>([]);
+  const [battles, setBattles] = useState<BattleWithDetails[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // New battle form
+  // ─── Create battle form ────────────────────────────────────────────────────
+  const [showCreateForm, setShowCreateForm] = useState(false);
   const [opponentUsername, setOpponentUsername] = useState('');
   const [selectedPersonalityId, setSelectedPersonalityId] = useState(ROAST_PERSONALITIES[0].id);
   const [openingRoast, setOpeningRoast] = useState('');
   const [sending, setSending] = useState(false);
+
+  // ─── Accept battle modal ───────────────────────────────────────────────────
+  const [acceptBattleId, setAcceptBattleId] = useState<string | null>(null);
+  const [acceptPersonalityId, setAcceptPersonalityId] = useState(ROAST_PERSONALITIES[0].id);
+  const [acceptRoast, setAcceptRoast] = useState('');
+  const [accepting, setAccepting] = useState(false);
+
+  // ─── Voting ────────────────────────────────────────────────────────────────
+  const [voting, setVoting] = useState<string | null>(null); // battleId being voted on
 
   const loadBattles = useCallback(async () => {
     if (!user) return;
@@ -48,7 +66,49 @@ export default function BattleScreen() {
         .or(`challenger_id.eq.${user.id},opponent_id.eq.${user.id}`)
         .order('created_at', { ascending: false });
       if (err) throw err;
-      setBattles((data ?? []) as RoastBattle[]);
+
+      const rawBattles = (data ?? []) as BattleWithDetails[];
+
+      // Enrich with usernames and vote status
+      const userIds = new Set<string>();
+      rawBattles.forEach((b) => {
+        userIds.add(b.challenger_id);
+        userIds.add(b.opponent_id);
+      });
+
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, username')
+        .in('id', [...userIds]);
+
+      const profileMap: Record<string, string> = {};
+      (profiles ?? []).forEach((p: { id: string; username: string }) => {
+        profileMap[p.id] = p.username;
+      });
+
+      // Check if current user has already voted in active battles
+      const activeBattleIds = rawBattles
+        .filter((b) => b.status === 'active')
+        .map((b) => b.id);
+
+      let votedBattleIds = new Set<string>();
+      if (activeBattleIds.length > 0) {
+        const { data: myVotes } = await supabase
+          .from('battle_votes')
+          .select('battle_id')
+          .eq('voter_id', user.id)
+          .in('battle_id', activeBattleIds);
+        votedBattleIds = new Set((myVotes ?? []).map((v: { battle_id: string }) => v.battle_id));
+      }
+
+      const enriched: BattleWithDetails[] = rawBattles.map((b) => ({
+        ...b,
+        challenger_username: profileMap[b.challenger_id] ?? 'Unknown',
+        opponent_username: profileMap[b.opponent_id] ?? 'Unknown',
+        user_has_voted: votedBattleIds.has(b.id),
+      }));
+
+      setBattles(enriched);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load battles.');
     } finally {
@@ -57,11 +117,7 @@ export default function BattleScreen() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (user) {
-      loadBattles();
-      loadHistory(user.id);
-      checkStatus(user.id);
-    }
+    if (user) loadBattles();
   }, [user?.id]);
 
   const onRefresh = async () => {
@@ -70,31 +126,21 @@ export default function BattleScreen() {
     setRefreshing(false);
   };
 
+  // ─── Create battle ─────────────────────────────────────────────────────────
   const handleCreateBattle = async () => {
-    if (!user) {
-      router.push('/(auth)/login');
-      return;
-    }
-    if (!isPro) {
-      router.push('/paywall');
-      return;
-    }
+    if (!user) { router.push('/(auth)/login'); return; }
     if (!opponentUsername.trim()) {
-      Alert.alert('Missing Info', 'Enter a username to challenge.');
-      return;
+      Alert.alert('Missing Info', 'Enter a username to challenge.'); return;
     }
-    if (!openingRoast.trim() || openingRoast.trim().length < 10) {
-      Alert.alert('Weak Opening', 'Your opening roast must be at least 10 characters. Make it count.');
-      return;
+    if (openingRoast.trim().length < 10) {
+      Alert.alert('Weak Opening', 'Your opening roast must be at least 10 characters. Make it count.'); return;
     }
     if (!canAfford('battle')) {
-      Alert.alert('Not Enough Credits', `Battles cost ${ROAST_COSTS.battle} credits.`);
-      return;
+      Alert.alert('Not Enough Credits', `Battles cost ${ROAST_COSTS.battle} credits.`); return;
     }
 
     setSending(true);
     try {
-      // Look up opponent by username
       const { data: opponent, error: oppErr } = await supabase
         .from('profiles')
         .select('id')
@@ -102,45 +148,32 @@ export default function BattleScreen() {
         .maybeSingle();
       if (oppErr) throw oppErr;
       if (!opponent) {
-        Alert.alert('User Not Found', `No user found with username "@${opponentUsername}".`);
-        return;
+        Alert.alert('User Not Found', `No user found with username "@${opponentUsername}".`); return;
       }
       if (opponent.id === user.id) {
-        Alert.alert('Nice Try', 'You cannot battle yourself. Or can you? No. No you cannot.');
-        return;
+        Alert.alert('Nice Try', 'You cannot battle yourself.'); return;
       }
 
-      // Create battle (pending — opponent must accept)
       const { error: insertErr } = await supabase.from('roast_battles').insert({
         challenger_id: user.id,
         opponent_id: opponent.id,
         status: 'pending',
         challenger_votes: 0,
         opponent_votes: 0,
-        // Opening roast stored as challenger's roast reference is created after
-        // opponent accepts; opening line stored in pending invite metadata via roast.
+        // Store opening roast and personality in the battle row (migration 004)
+        challenger_opening_roast: openingRoast.trim(),
+        challenger_personality_id: selectedPersonalityId,
       });
       if (insertErr) throw insertErr;
 
-      // Create a roast record for the opening roast so it can be linked
-      // (simplified: the pending battle contains the challenge context)
-      await supabase.from('usage_records').insert({
-        user_id: user.id,
-        action_type: 'battle_invite',
-        credits_used: 0,
-        metadata: {
-          opponent_username: opponentUsername.trim().toLowerCase(),
-          personality_id: selectedPersonalityId,
-          opening_roast: openingRoast.trim(),
-        },
-      });
-
       Alert.alert(
         '⚔️ Challenge Sent!',
-        `Your battle invite to @${opponentUsername} has been sent. May the best roaster win.`
+        `Your battle invite to @${opponentUsername} has been sent. May the best roaster win.`,
       );
       setOpponentUsername('');
       setOpeningRoast('');
+      setShowCreateForm(false);
+      if (user) await refreshCredits(user.id);
       loadBattles();
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to create battle.');
@@ -149,7 +182,80 @@ export default function BattleScreen() {
     }
   };
 
-  // ─── Paywall for free users ─────────────────────────────────────────────
+  // ─── Accept battle ─────────────────────────────────────────────────────────
+  const handleAcceptBattle = async () => {
+    if (!acceptBattleId) return;
+    if (acceptRoast.trim().length < 10) {
+      Alert.alert('Too Short', 'Your counter-roast must be at least 10 characters.'); return;
+    }
+    setAccepting(true);
+    try {
+      const { error: err } = await supabase.rpc('accept_battle', {
+        p_battle_id: acceptBattleId,
+        p_opponent_roast: acceptRoast.trim(),
+        p_opponent_personality_id: acceptPersonalityId,
+      });
+      if (err) throw err;
+      setAcceptBattleId(null);
+      setAcceptRoast('');
+      Alert.alert('⚔️ Battle Accepted!', 'Voting is now open for 24 hours. May the best roast win.');
+      loadBattles();
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Failed to accept battle.');
+    } finally {
+      setAccepting(false);
+    }
+  };
+
+  // ─── Decline battle ────────────────────────────────────────────────────────
+  const handleDeclineBattle = (battleId: string, challengerUsername?: string) => {
+    Alert.alert(
+      'Decline Battle',
+      `Are you sure you want to decline @${challengerUsername ?? 'challenger'}'s roast battle?`,
+      [
+        { text: 'No', style: 'cancel' },
+        {
+          text: 'Decline',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const { error: err } = await supabase.rpc('decline_battle', {
+                p_battle_id: battleId,
+              });
+              if (err) throw err;
+              loadBattles();
+            } catch (err) {
+              Alert.alert('Error', 'Failed to decline battle.');
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  // ─── Cast vote ─────────────────────────────────────────────────────────────
+  const handleVote = async (battle: BattleWithDetails, votedFor: string) => {
+    if (!user) return;
+    if (battle.user_has_voted) {
+      Alert.alert('Already Voted', 'You have already voted in this battle.'); return;
+    }
+    setVoting(battle.id);
+    try {
+      const { error: err } = await supabase.rpc('cast_battle_vote', {
+        p_battle_id: battle.id,
+        p_voted_for: votedFor,
+      });
+      if (err) throw err;
+      loadBattles();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to cast vote.';
+      Alert.alert('Vote Failed', msg);
+    } finally {
+      setVoting(null);
+    }
+  };
+
+  // ─── Paywall gate ──────────────────────────────────────────────────────────
   if (user && !isPro) {
     return (
       <SafeAreaView style={styles.safe} edges={['top']}>
@@ -157,20 +263,33 @@ export default function BattleScreen() {
           <Text style={styles.upgradeEmoji}>⚔️</Text>
           <Text style={styles.upgradeTitle}>Roast Battles</Text>
           <Text style={styles.upgradeDesc}>
-            Challenge friends to head-to-head roast battles. The community votes. The loser
-            lives in shame. Pro members only.
+            Challenge friends to head-to-head roast battles. The community votes. The loser lives
+            in shame. Pro members only.
           </Text>
           <View style={styles.upgradeFeatures}>
             <Text style={styles.upgradeFeature}>⚔️ Head-to-head battles</Text>
             <Text style={styles.upgradeFeature}>🗳️ Community voting</Text>
-            <Text style={styles.upgradeFeature}>🏆 Winner badges & bragging rights</Text>
+            <Text style={styles.upgradeFeature}>🏆 Winner badges &amp; bragging rights</Text>
             <Text style={styles.upgradeFeature}>🔥 {ROAST_COSTS.battle} credits per battle</Text>
           </View>
-          <TouchableOpacity
-            style={styles.upgradeBtn}
-            onPress={() => router.push('/paywall')}
-          >
+          <TouchableOpacity style={styles.upgradeBtn} onPress={() => router.push('/paywall')}>
             <Text style={styles.upgradeBtnText}>Upgrade to Pro — R49/month</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // ─── Unauthenticated ───────────────────────────────────────────────────────
+  if (!user) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.upgradeWrap}>
+          <Text style={styles.upgradeEmoji}>⚔️</Text>
+          <Text style={styles.upgradeTitle}>Roast Battles</Text>
+          <Text style={styles.upgradeDesc}>Sign in to challenge friends and vote on battles.</Text>
+          <TouchableOpacity style={styles.upgradeBtn} onPress={() => router.push('/(auth)/login')}>
+            <Text style={styles.upgradeBtnText}>Sign In</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -190,9 +309,17 @@ export default function BattleScreen() {
           />
         }
       >
-        <Text style={styles.title}>⚔️ Roast Battles</Text>
+        {/* Header */}
+        <View style={styles.headerRow}>
+          <Text style={styles.title}>⚔️ Roast Battles</Text>
+          <TouchableOpacity
+            style={styles.newBattleBtn}
+            onPress={() => setShowCreateForm((v) => !v)}
+          >
+            <Text style={styles.newBattleBtnText}>{showCreateForm ? '✕ Cancel' : '+ New'}</Text>
+          </TouchableOpacity>
+        </View>
 
-        {/* Credits */}
         <View style={styles.creditRow}>
           <Text style={styles.creditText}>🔥 {credits} credits</Text>
         </View>
@@ -203,113 +330,418 @@ export default function BattleScreen() {
           </View>
         )}
 
-        {/* Active battles */}
-        <Text style={styles.sectionTitle}>Active Battles</Text>
-        {loading && battles.length === 0 ? (
-          <ActivityIndicator color="#FF6B2B" style={styles.loader} />
-        ) : battles.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyText}>
-              No battles yet. Challenge someone below and settle it like roasters.
-            </Text>
-          </View>
-        ) : (
-          battles.map((b) => (
-            <View key={b.id} style={styles.battleCard}>
-              <View style={styles.battleHeader}>
-                <Text style={styles.battleStatus}>
-                  {b.status === 'pending' ? '⏳ Pending' : b.status === 'active' ? '🔥 Live' : '🏁 Completed'}
-                </Text>
-                <Text style={styles.battleDate}>
-                  {new Date(b.created_at).toLocaleDateString()}
-                </Text>
-              </View>
-              <View style={styles.battleRoastRow}>
-                <View style={styles.battleRoastSide}>
-                  <Text style={styles.battleSideLabel}>
-                    {b.challenger_id === user?.id ? 'You' : 'Challenger'}
-                  </Text>
-                  <Text style={styles.battleVotes}>🗳️ {b.challenger_votes}</Text>
-                </View>
-                <View style={styles.vsWrap}>
-                  <Text style={styles.vsText}>VS</Text>
-                </View>
-                <View style={[styles.battleRoastSide, styles.battleRoastSideRight]}>
-                  <Text style={[styles.battleSideLabel, styles.textRight]}>
-                    {b.opponent_id === user?.id ? 'You' : 'Opponent'}
-                  </Text>
-                  <Text style={[styles.battleVotes, styles.textRight]}>🗳️ {b.opponent_votes}</Text>
-                </View>
-              </View>
-              {b.status === 'completed' && b.winner_id && (
-                <View style={styles.winnerBadge}>
-                  <Text style={styles.winnerText}>
-                    🏆 Winner: {b.winner_id === user?.id ? 'You' : 'Opponent'}
-                  </Text>
-                </View>
-              )}
+        {/* ─── Create battle form ─────────────────────────────────────────── */}
+        {showCreateForm && (
+          <View style={styles.formCard}>
+            <Text style={styles.formTitle}>⚔️ Create a Challenge</Text>
+
+            <Text style={styles.formLabel}>Opponent Username</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="@username"
+              placeholderTextColor="#9CA3AF"
+              value={opponentUsername}
+              onChangeText={setOpponentUsername}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+
+            <Text style={styles.formLabel}>Your Personality</Text>
+            <View style={styles.personalityRow}>
+              {ROAST_PERSONALITIES.map((p) => (
+                <TouchableOpacity
+                  key={p.id}
+                  style={[
+                    styles.personalityChip,
+                    selectedPersonalityId === p.id && styles.personalityChipActive,
+                  ]}
+                  onPress={() => setSelectedPersonalityId(p.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={p.name}
+                  accessibilityState={{ selected: selectedPersonalityId === p.id }}
+                >
+                  <Text style={styles.personalityChipEmoji}>{p.emoji}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
-          ))
+            <Text style={styles.selectedPersonalityName}>
+              {getPersonality(selectedPersonalityId).name}
+            </Text>
+
+            <Text style={styles.formLabel}>Opening Roast</Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="Fire your opening shot... (10+ characters)"
+              placeholderTextColor="#9CA3AF"
+              value={openingRoast}
+              onChangeText={setOpeningRoast}
+              multiline
+              maxLength={300}
+              textAlignVertical="top"
+            />
+            <Text style={styles.charCount}>{openingRoast.length}/300</Text>
+
+            <TouchableOpacity
+              style={[styles.sendBtn, sending && styles.sendBtnDisabled]}
+              onPress={handleCreateBattle}
+              disabled={sending}
+            >
+              {sending ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.sendBtnText}>
+                  ⚔️ Send Challenge ({ROAST_COSTS.battle} credits)
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
         )}
 
-        {/* Create battle */}
-        <Text style={styles.sectionTitle}>Create New Battle</Text>
-        <View style={styles.formCard}>
-          <Text style={styles.formLabel}>Opponent Username</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="@username"
-            placeholderTextColor="#9CA3AF"
-            value={opponentUsername}
-            onChangeText={setOpponentUsername}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
+        {/* ─── Pending invites (opponent) ─────────────────────────────────── */}
+        {battles.some((b) => b.status === 'pending' && b.opponent_id === user.id) && (
+          <>
+            <Text style={styles.sectionTitle}>📬 Challenges For You</Text>
+            {battles
+              .filter((b) => b.status === 'pending' && b.opponent_id === user.id)
+              .map((b) => (
+                <View key={b.id} style={[styles.battleCard, styles.battleCardPending]}>
+                  <View style={styles.battleHeader}>
+                    <Text style={styles.battleStatus}>⏳ Pending</Text>
+                    <Text style={styles.battleDate}>
+                      {new Date(b.created_at).toLocaleDateString()}
+                    </Text>
+                  </View>
 
-          <Text style={styles.formLabel}>Your Personality</Text>
-          <View style={styles.personalityRow}>
-            {ROAST_PERSONALITIES.map((p) => (
-              <TouchableOpacity
-                key={p.id}
-                style={[
-                  styles.personalityChip,
-                  selectedPersonalityId === p.id && styles.personalityChipActive,
-                ]}
-                onPress={() => setSelectedPersonalityId(p.id)}
-              >
-                <Text style={styles.personalityChipEmoji}>{p.emoji}</Text>
-              </TouchableOpacity>
-            ))}
+                  <Text style={styles.challengerLabel}>
+                    @{b.challenger_username} challenges you:
+                  </Text>
+
+                  {b.challenger_opening_roast ? (
+                    <View style={styles.openingRoastBox}>
+                      <Text style={styles.openingRoastPersonality}>
+                        {getPersonality(b.challenger_personality_id ?? '').emoji}{' '}
+                        {getPersonality(b.challenger_personality_id ?? '').name}
+                      </Text>
+                      <Text style={styles.openingRoastText}>"{b.challenger_opening_roast}"</Text>
+                    </View>
+                  ) : null}
+
+                  <View style={styles.battleActions}>
+                    <TouchableOpacity
+                      style={styles.acceptBtn}
+                      onPress={() => {
+                        setAcceptBattleId(b.id);
+                        setAcceptRoast('');
+                      }}
+                    >
+                      <Text style={styles.acceptBtnText}>⚔️ Accept &amp; Counter</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.declineBtn}
+                      onPress={() => handleDeclineBattle(b.id, b.challenger_username)}
+                    >
+                      <Text style={styles.declineBtnText}>✕ Decline</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+          </>
+        )}
+
+        {/* ─── Outgoing pending challenges ───────────────────────────────── */}
+        {battles.some((b) => b.status === 'pending' && b.challenger_id === user.id) && (
+          <>
+            <Text style={styles.sectionTitle}>📤 Sent Challenges</Text>
+            {battles
+              .filter((b) => b.status === 'pending' && b.challenger_id === user.id)
+              .map((b) => (
+                <View key={b.id} style={[styles.battleCard, styles.battleCardPending]}>
+                  <View style={styles.battleHeader}>
+                    <Text style={styles.battleStatus}>⏳ Awaiting @{b.opponent_username}</Text>
+                    <Text style={styles.battleDate}>
+                      {new Date(b.created_at).toLocaleDateString()}
+                    </Text>
+                  </View>
+                  {b.challenger_opening_roast ? (
+                    <View style={styles.openingRoastBox}>
+                      <Text style={styles.openingRoastText}>"{b.challenger_opening_roast}"</Text>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+          </>
+        )}
+
+        {/* ─── Active battles (voting) ────────────────────────────────────── */}
+        {battles.some((b) => b.status === 'active') && (
+          <>
+            <Text style={styles.sectionTitle}>🔥 Live Battles</Text>
+            {battles
+              .filter((b) => b.status === 'active')
+              .map((b) => {
+                const isParticipant =
+                  b.challenger_id === user.id || b.opponent_id === user.id;
+                const votingClosed =
+                  b.voting_closes_at ? new Date(b.voting_closes_at) < new Date() : false;
+                const totalVotes = b.challenger_votes + b.opponent_votes;
+                const challengerPct =
+                  totalVotes > 0 ? Math.round((b.challenger_votes / totalVotes) * 100) : 50;
+                const opponentPct = 100 - challengerPct;
+
+                return (
+                  <View key={b.id} style={styles.battleCard}>
+                    <View style={styles.battleHeader}>
+                      <Text style={styles.battleStatus}>🔥 Live</Text>
+                      {b.voting_closes_at && (
+                        <Text style={styles.battleDate}>
+                          Ends: {new Date(b.voting_closes_at).toLocaleString()}
+                        </Text>
+                      )}
+                    </View>
+
+                    {/* Roasts side-by-side */}
+                    <View style={styles.battleRoastRow}>
+                      <View style={styles.battleSide}>
+                        <Text style={styles.battleSideUser}>
+                          {b.challenger_id === user.id ? 'You' : `@${b.challenger_username}`}
+                        </Text>
+                        <Text style={styles.battleSidePersonality}>
+                          {getPersonality(b.challenger_personality_id ?? '').emoji}
+                        </Text>
+                        {b.challenger_opening_roast ? (
+                          <Text style={styles.battleRoastSnippet} numberOfLines={4}>
+                            "{b.challenger_opening_roast}"
+                          </Text>
+                        ) : null}
+                        <Text style={styles.battleVoteCount}>
+                          🗳️ {b.challenger_votes} ({challengerPct}%)
+                        </Text>
+                        {!isParticipant && !b.user_has_voted && !votingClosed && (
+                          <TouchableOpacity
+                            style={styles.voteBtn}
+                            onPress={() => handleVote(b, b.challenger_id)}
+                            disabled={voting === b.id}
+                          >
+                            {voting === b.id ? (
+                              <ActivityIndicator color="#fff" size="small" />
+                            ) : (
+                              <Text style={styles.voteBtnText}>Vote</Text>
+                            )}
+                          </TouchableOpacity>
+                        )}
+                      </View>
+
+                      <View style={styles.vsColumn}>
+                        <View style={styles.vsCircle}>
+                          <Text style={styles.vsText}>VS</Text>
+                        </View>
+                      </View>
+
+                      <View style={[styles.battleSide, styles.battleSideRight]}>
+                        <Text style={[styles.battleSideUser, styles.textRight]}>
+                          {b.opponent_id === user.id ? 'You' : `@${b.opponent_username}`}
+                        </Text>
+                        <Text style={[styles.battleSidePersonality, styles.textRight]}>
+                          {getPersonality(b.opponent_personality_id ?? '').emoji}
+                        </Text>
+                        {b.opponent_opening_roast ? (
+                          <Text
+                            style={[styles.battleRoastSnippet, styles.textRight]}
+                            numberOfLines={4}
+                          >
+                            "{b.opponent_opening_roast}"
+                          </Text>
+                        ) : null}
+                        <Text style={[styles.battleVoteCount, styles.textRight]}>
+                          🗳️ {b.opponent_votes} ({opponentPct}%)
+                        </Text>
+                        {!isParticipant && !b.user_has_voted && !votingClosed && (
+                          <TouchableOpacity
+                            style={[styles.voteBtn, styles.voteBtnRight]}
+                            onPress={() => handleVote(b, b.opponent_id)}
+                            disabled={voting === b.id}
+                          >
+                            {voting === b.id ? (
+                              <ActivityIndicator color="#fff" size="small" />
+                            ) : (
+                              <Text style={styles.voteBtnText}>Vote</Text>
+                            )}
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+
+                    {/* Voted indicator */}
+                    {b.user_has_voted && (
+                      <View style={styles.votedBadge}>
+                        <Text style={styles.votedBadgeText}>✓ You voted</Text>
+                      </View>
+                    )}
+                    {isParticipant && (
+                      <View style={styles.participantBadge}>
+                        <Text style={styles.participantBadgeText}>You're in this battle</Text>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+          </>
+        )}
+
+        {/* ─── Completed battles ──────────────────────────────────────────── */}
+        {battles.some((b) => b.status === 'completed') && (
+          <>
+            <Text style={styles.sectionTitle}>🏁 Completed</Text>
+            {battles
+              .filter((b) => b.status === 'completed')
+              .map((b) => {
+                const totalVotes = b.challenger_votes + b.opponent_votes;
+                const challengerPct =
+                  totalVotes > 0 ? Math.round((b.challenger_votes / totalVotes) * 100) : 0;
+                return (
+                  <View key={b.id} style={[styles.battleCard, styles.battleCardCompleted]}>
+                    <View style={styles.battleHeader}>
+                      <Text style={styles.battleStatusCompleted}>🏁 Completed</Text>
+                      <Text style={styles.battleDate}>
+                        {b.completed_at
+                          ? new Date(b.completed_at).toLocaleDateString()
+                          : new Date(b.created_at).toLocaleDateString()}
+                      </Text>
+                    </View>
+                    <View style={styles.battleRoastRow}>
+                      <View style={styles.battleSide}>
+                        <Text style={styles.battleSideUser}>
+                          {b.challenger_id === user.id ? 'You' : `@${b.challenger_username}`}
+                        </Text>
+                        <Text style={styles.battleVoteCount}>
+                          🗳️ {b.challenger_votes} ({challengerPct}%)
+                        </Text>
+                      </View>
+                      <View style={styles.vsColumn}>
+                        <View style={styles.vsCircle}>
+                          <Text style={styles.vsText}>VS</Text>
+                        </View>
+                      </View>
+                      <View style={[styles.battleSide, styles.battleSideRight]}>
+                        <Text style={[styles.battleSideUser, styles.textRight]}>
+                          {b.opponent_id === user.id ? 'You' : `@${b.opponent_username}`}
+                        </Text>
+                        <Text style={[styles.battleVoteCount, styles.textRight]}>
+                          🗳️ {b.opponent_votes} ({100 - challengerPct}%)
+                        </Text>
+                      </View>
+                    </View>
+                    {b.winner_id ? (
+                      <View style={styles.winnerBadge}>
+                        <Text style={styles.winnerText}>
+                          🏆 Winner:{' '}
+                          {b.winner_id === user.id
+                            ? '🎉 You!'
+                            : b.winner_id === b.challenger_id
+                            ? `@${b.challenger_username}`
+                            : `@${b.opponent_username}`}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.tieBadge}>
+                        <Text style={styles.tieBadgeText}>🤝 It's a tie!</Text>
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+          </>
+        )}
+
+        {/* ─── Empty state ────────────────────────────────────────────────── */}
+        {!loading && battles.length === 0 && (
+          <View style={styles.emptyBox}>
+            <Text style={styles.emptyText}>
+              No battles yet. Tap "+ New" above and challenge someone. Settle it like roasters.
+            </Text>
           </View>
-          <Text style={styles.selectedPersonalityName}>
-            {getPersonality(selectedPersonalityId).name}
-          </Text>
+        )}
 
-          <Text style={styles.formLabel}>Opening Roast</Text>
-          <TextInput
-            style={[styles.input, styles.textArea]}
-            placeholder="Fire your opening shot... (10+ characters)"
-            placeholderTextColor="#9CA3AF"
-            value={openingRoast}
-            onChangeText={setOpeningRoast}
-            multiline
-            maxLength={300}
-            textAlignVertical="top"
-          />
-
-          <TouchableOpacity
-            style={[styles.sendBtn, sending && styles.sendBtnDisabled]}
-            onPress={handleCreateBattle}
-            disabled={sending}
-          >
-            {sending ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
-            ) : (
-              <Text style={styles.sendBtnText}>⚔️ Send Challenge ({ROAST_COSTS.battle} credits)</Text>
-            )}
-          </TouchableOpacity>
-        </View>
+        {loading && battles.length === 0 && (
+          <ActivityIndicator color="#FF6B2B" style={styles.loader} />
+        )}
       </ScrollView>
+
+      {/* ─── Accept battle modal ──────────────────────────────────────────── */}
+      <Modal
+        visible={!!acceptBattleId}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setAcceptBattleId(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalSheet}>
+            <Text style={styles.modalTitle}>⚔️ Accept the Battle</Text>
+            <Text style={styles.modalSubtitle}>
+              Write your counter-roast. Voting opens for 24 hours once you accept.
+            </Text>
+
+            <Text style={styles.formLabel}>Your Personality</Text>
+            <View style={styles.personalityRow}>
+              {ROAST_PERSONALITIES.map((p) => (
+                <TouchableOpacity
+                  key={p.id}
+                  style={[
+                    styles.personalityChip,
+                    acceptPersonalityId === p.id && styles.personalityChipActive,
+                  ]}
+                  onPress={() => setAcceptPersonalityId(p.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={p.name}
+                  accessibilityState={{ selected: acceptPersonalityId === p.id }}
+                >
+                  <Text style={styles.personalityChipEmoji}>{p.emoji}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.selectedPersonalityName}>
+              {getPersonality(acceptPersonalityId).name}
+            </Text>
+
+            <Text style={styles.formLabel}>Your Counter-Roast</Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="Hit back harder... (10+ characters)"
+              placeholderTextColor="#9CA3AF"
+              value={acceptRoast}
+              onChangeText={setAcceptRoast}
+              multiline
+              maxLength={300}
+              textAlignVertical="top"
+              autoFocus
+            />
+            <Text style={styles.charCount}>{acceptRoast.length}/300</Text>
+
+            <View style={styles.modalBtns}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setAcceptBattleId(null)}
+              >
+                <Text style={styles.modalCancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.acceptBtnLarge, accepting && styles.sendBtnDisabled]}
+                onPress={handleAcceptBattle}
+                disabled={accepting}
+              >
+                {accepting ? (
+                  <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                  <Text style={styles.acceptBtnLargeText}>⚔️ Accept &amp; Fight!</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -317,10 +749,29 @@ export default function BattleScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#0F0F0F' },
   content: { padding: 20, paddingBottom: 60 },
-  title: { fontSize: 26, fontWeight: '800', color: '#FFFFFF', marginBottom: 12 },
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  title: { fontSize: 26, fontWeight: '800', color: '#FFFFFF' },
+  newBattleBtn: {
+    backgroundColor: '#FF6B2B',
+    borderRadius: 10,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+  },
+  newBattleBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   creditRow: { marginBottom: 16 },
   creditText: { color: '#FF6B2B', fontSize: 15, fontWeight: '700' },
-  sectionTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '700', marginTop: 20, marginBottom: 12 },
+  sectionTitle: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '700',
+    marginTop: 20,
+    marginBottom: 10,
+  },
   errorBox: {
     backgroundColor: '#3A1515',
     borderRadius: 8,
@@ -339,6 +790,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   emptyText: { color: '#9CA3AF', fontSize: 14, textAlign: 'center', lineHeight: 20 },
+
+  // Battle cards
   battleCard: {
     backgroundColor: '#1A1A1A',
     borderRadius: 14,
@@ -347,28 +800,121 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#2D2D2D',
   },
-  battleHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14 },
+  battleCardPending: { borderColor: '#8B5CF6' },
+  battleCardCompleted: { opacity: 0.85 },
+  battleHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
   battleStatus: { color: '#FF6B2B', fontSize: 13, fontWeight: '700' },
-  battleDate: { color: '#6B7280', fontSize: 12 },
-  battleRoastRow: { flexDirection: 'row', alignItems: 'center' },
-  battleRoastSide: { flex: 1 },
-  battleRoastSideRight: { alignItems: 'flex-end' },
-  battleSideLabel: { color: '#9CA3AF', fontSize: 12, fontWeight: '600' },
-  battleVotes: { color: '#FFFFFF', fontSize: 16, fontWeight: '700', marginTop: 4 },
-  textRight: { textAlign: 'right' },
-  vsWrap: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  battleStatusCompleted: { color: '#6B7280', fontSize: 13, fontWeight: '700' },
+  battleDate: { color: '#6B7280', fontSize: 11 },
+  challengerLabel: {
+    color: '#C4B5FD',
+    fontSize: 13,
+    fontWeight: '600',
+    marginBottom: 8,
+  },
+  openingRoastBox: {
+    backgroundColor: '#0F0F0F',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 10,
+    borderLeftWidth: 3,
+    borderLeftColor: '#8B5CF6',
+  },
+  openingRoastPersonality: {
+    color: '#9CA3AF',
+    fontSize: 11,
+    marginBottom: 4,
+    fontWeight: '600',
+  },
+  openingRoastText: {
+    color: '#D1D5DB',
+    fontSize: 14,
+    lineHeight: 20,
+    fontStyle: 'italic',
+  },
+  battleActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  acceptBtn: {
+    flex: 1,
+    backgroundColor: '#FF6B2B',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  acceptBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  declineBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#3D3D3D',
+    alignItems: 'center',
+  },
+  declineBtnText: { color: '#9CA3AF', fontWeight: '600', fontSize: 14 },
+
+  // VS layout
+  battleRoastRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  battleSide: { flex: 1 },
+  battleSideRight: { alignItems: 'flex-end' },
+  battleSideUser: { color: '#FFFFFF', fontSize: 13, fontWeight: '700', marginBottom: 4 },
+  battleSidePersonality: { fontSize: 20, marginBottom: 4 },
+  battleRoastSnippet: {
+    color: '#D1D5DB',
+    fontSize: 12,
+    lineHeight: 18,
+    fontStyle: 'italic',
+    marginBottom: 6,
+  },
+  battleVoteCount: { color: '#FF6B2B', fontSize: 13, fontWeight: '700' },
+  vsColumn: { alignItems: 'center', justifyContent: 'center', paddingTop: 4 },
+  vsCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: '#2A1A0E',
     borderWidth: 2,
     borderColor: '#FF6B2B',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  vsText: { color: '#FF6B2B', fontSize: 14, fontWeight: '900' },
+  vsText: { color: '#FF6B2B', fontSize: 12, fontWeight: '900' },
+  textRight: { textAlign: 'right' },
+
+  // Vote buttons
+  voteBtn: {
+    marginTop: 8,
+    backgroundColor: '#8B5CF6',
+    borderRadius: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
+  voteBtnRight: { alignSelf: 'flex-end' },
+  voteBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  votedBadge: {
+    marginTop: 10,
+    backgroundColor: '#1A2A1A',
+    borderRadius: 6,
+    paddingVertical: 5,
+    alignItems: 'center',
+  },
+  votedBadgeText: { color: '#4ADE80', fontSize: 12, fontWeight: '600' },
+  participantBadge: {
+    marginTop: 10,
+    backgroundColor: '#1A1A2A',
+    borderRadius: 6,
+    paddingVertical: 5,
+    alignItems: 'center',
+  },
+  participantBadgeText: { color: '#8B9CF6', fontSize: 12, fontWeight: '600' },
+
+  // Winner / tie
   winnerBadge: {
-    marginTop: 14,
+    marginTop: 12,
     backgroundColor: '#2A1A0E',
     borderRadius: 8,
     paddingVertical: 8,
@@ -377,13 +923,25 @@ const styles = StyleSheet.create({
     borderColor: '#FF6B2B',
   },
   winnerText: { color: '#FF6B2B', fontWeight: '700', fontSize: 14 },
+  tieBadge: {
+    marginTop: 12,
+    backgroundColor: '#1A1A2A',
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  tieBadgeText: { color: '#8B9CF6', fontSize: 14, fontWeight: '600' },
+
+  // Create form
   formCard: {
     backgroundColor: '#1A1A1A',
     borderRadius: 14,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#2D2D2D',
+    borderColor: '#FF6B2B',
+    marginBottom: 20,
   },
+  formTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800', marginBottom: 4 },
   formLabel: { color: '#9CA3AF', fontSize: 13, fontWeight: '600', marginBottom: 6, marginTop: 12 },
   input: {
     backgroundColor: '#0F0F0F',
@@ -396,7 +954,8 @@ const styles = StyleSheet.create({
     borderColor: '#2D2D2D',
   },
   textArea: { minHeight: 90, lineHeight: 21 },
-  personalityRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
+  charCount: { color: '#6B7280', fontSize: 11, textAlign: 'right', marginTop: 4 },
+  personalityRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginTop: 4 },
   personalityChip: {
     width: 44,
     height: 44,
@@ -419,12 +978,68 @@ const styles = StyleSheet.create({
   },
   sendBtnDisabled: { opacity: 0.6 },
   sendBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
+
+  // Paywall / guest
   upgradeWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   upgradeEmoji: { fontSize: 56, marginBottom: 16 },
   upgradeTitle: { fontSize: 26, fontWeight: '800', color: '#FFFFFF', marginBottom: 10 },
-  upgradeDesc: { color: '#9CA3AF', fontSize: 14, textAlign: 'center', lineHeight: 21, marginBottom: 24 },
+  upgradeDesc: {
+    color: '#9CA3AF',
+    fontSize: 14,
+    textAlign: 'center',
+    lineHeight: 21,
+    marginBottom: 24,
+  },
   upgradeFeatures: { alignSelf: 'stretch', marginBottom: 28, gap: 8 },
   upgradeFeature: { color: '#D1D5DB', fontSize: 14, paddingLeft: 8 },
-  upgradeBtn: { backgroundColor: '#8B5CF6', borderRadius: 12, paddingVertical: 14, paddingHorizontal: 32 },
+  upgradeBtn: {
+    backgroundColor: '#8B5CF6',
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 32,
+  },
   upgradeBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
+
+  // Accept modal
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  modalSheet: {
+    backgroundColor: '#1A1A1A',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 24,
+    paddingBottom: 40,
+  },
+  modalTitle: {
+    color: '#FFFFFF',
+    fontSize: 20,
+    fontWeight: '800',
+    marginBottom: 6,
+  },
+  modalSubtitle: {
+    color: '#9CA3AF',
+    fontSize: 13,
+    marginBottom: 4,
+    lineHeight: 18,
+  },
+  modalBtns: { flexDirection: 'row', gap: 12, marginTop: 16 },
+  modalCancelBtn: {
+    flex: 1,
+    backgroundColor: '#2D2D2D',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  modalCancelBtnText: { color: '#9CA3AF', fontWeight: '700', fontSize: 15 },
+  acceptBtnLarge: {
+    flex: 2,
+    backgroundColor: '#FF6B2B',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  acceptBtnLargeText: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
 });

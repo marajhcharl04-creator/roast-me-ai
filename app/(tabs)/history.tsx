@@ -12,11 +12,42 @@ export default function HistoryScreen() {
   const { user, profile } = useAuth();
   const { roasts, loading, error, loadHistory } = useRoast();
   const [refreshing, setRefreshing] = useState(false);
+  // image_path → signed URL (private bucket, so we must sign)
+  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
   const router = useRouter();
+
+  // Generate signed URLs (1 hour validity) for all roasts with images
+  const loadSignedUrls = useCallback(async (items: Roast[]) => {
+    const paths = items
+      .map((r) => r.image_path)
+      .filter((p): p is string => Boolean(p) && !signedUrls[p as string]);
+    if (paths.length === 0) return;
+
+    const results = await Promise.all(
+      paths.map(async (p) => {
+        const { data, error } = await supabase.storage
+          .from('roast-images')
+          .createSignedUrl(p, 3600);
+        return { path: p, url: error ? null : data?.signedUrl ?? null };
+      })
+    );
+    const newUrls: Record<string, string> = {};
+    results.forEach(({ path, url }) => {
+      if (url) newUrls[path] = url;
+    });
+    if (Object.keys(newUrls).length > 0) {
+      setSignedUrls((prev) => ({ ...prev, ...newUrls }));
+    }
+  }, [signedUrls]);
 
   useEffect(() => {
     if (user) loadHistory(user.id);
   }, [user?.id]);
+
+  // Generate signed URLs whenever roasts change
+  useEffect(() => {
+    if (roasts.length > 0) loadSignedUrls(roasts);
+  }, [roasts, loadSignedUrls]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -24,19 +55,13 @@ export default function HistoryScreen() {
     setRefreshing(false);
   }, [user?.id]);
 
-  const getPhotoUrl = (imagePath: string | null): string | null => {
-    if (!imagePath) return null;
-    const { data } = supabase.storage.from('roast-images').getPublicUrl(imagePath);
-    return data.publicUrl;
-  };
-
   const renderItem = ({ item }: { item: Roast }) => (
     <RoastCard
       roastText={item.selected_roast ?? item.roasts[0]}
       personalityId={item.personality_id}
       timestamp={item.created_at}
       showActions
-      photoUrl={getPhotoUrl(item.image_path)}
+      photoUrl={item.image_path ? (signedUrls[item.image_path] ?? null) : null}
       onOpen={() => router.push({ pathname: '/roast-card', params: { roastId: item.id } })}
     />
   );

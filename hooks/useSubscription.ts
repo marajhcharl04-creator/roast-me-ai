@@ -15,6 +15,7 @@ interface SubscriptionState {
   useCredits: (amount: number) => { ok: boolean; remaining: number };
   canAfford: (cost: keyof typeof ROAST_COSTS) => boolean;
   upgradeToPro: (userId: string, plan: string) => Promise<{ error: string | null }>;
+  downgradeToFree: (userId: string) => Promise<{ error: string | null }>;
 }
 
 function msg(err: unknown): string {
@@ -78,46 +79,68 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     return get().credits >= ROAST_COSTS[cost];
   },
 
-  // Placeholder upgrade flow — in production this is driven by Google Play /
-  // web payment webhooks which flip the subscription status server-side.
+  // Calls the upgrade-subscription Edge Function (service-role) instead of
+  // writing to subscriptions from the client — the RLS design blocks client
+  // writes on that table intentionally.
   upgradeToPro: async (userId, plan) => {
     set({ loading: true, error: null });
     try {
-      const { data: existing, error: fetchErr } = await supabase
-        .from('subscriptions')
-        .select('id')
-        .eq('user_id', userId)
-        .maybeSingle();
-      if (fetchErr) throw fetchErr;
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error('Not authenticated');
 
-      if (existing) {
-        const { error } = await supabase
-          .from('subscriptions')
-          .update({
-            status: 'pro',
-            plan,
-            credits_remaining: PRO_MONTHLY_CREDITS,
-            credits_reset_at: new Date(
-              new Date().setMonth(new Date().getMonth() + 1)
-            ).toISOString(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq('user_id', userId);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from('subscriptions').insert({
-          user_id: userId,
-          status: 'pro',
-          plan,
-          credits_remaining: PRO_MONTHLY_CREDITS,
-          credits_reset_at: new Date(
-            new Date().setMonth(new Date().getMonth() + 1)
-          ).toISOString(),
-        });
-        if (error) throw error;
-      }
+      const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL as string;
+      const res = await fetch(`${supabaseUrl}/functions/v1/upgrade-subscription`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'upgrade', plan }),
+      });
 
-      set({ isPro: true, credits: PRO_MONTHLY_CREDITS });
+      const body: { error?: string; credits_remaining?: number; status?: string } =
+        await res.json();
+      if (!res.ok) throw new Error(body.error ?? `Upgrade failed (${res.status})`);
+
+      set({
+        isPro: true,
+        credits: body.credits_remaining ?? PRO_MONTHLY_CREDITS,
+      });
+      // Reload full subscription record
+      await get().checkStatus(userId);
+      return { error: null };
+    } catch (err) {
+      const m = msg(err);
+      set({ error: m });
+      return { error: m };
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  downgradeToFree: async (userId) => {
+    set({ loading: true, error: null });
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error('Not authenticated');
+
+      const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL as string;
+      const res = await fetch(`${supabaseUrl}/functions/v1/upgrade-subscription`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'downgrade' }),
+      });
+
+      const body: { error?: string } = await res.json();
+      if (!res.ok) throw new Error(body.error ?? `Downgrade failed (${res.status})`);
+
+      set({ isPro: false });
+      await get().checkStatus(userId);
       return { error: null };
     } catch (err) {
       const m = msg(err);

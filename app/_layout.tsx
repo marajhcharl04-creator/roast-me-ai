@@ -10,7 +10,7 @@ import { useSubscription } from '@/hooks/useSubscription';
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const { initialized, session, initialize } = useAuth();
+  const { initialized, session, isGuest, initialize } = useAuth();
   const { checkStatus } = useSubscription();
   const router = useRouter();
   const segments = useSegments();
@@ -32,6 +32,11 @@ export default function RootLayout() {
       if (inAuthGroup) {
         router.replace('/(tabs)');
       }
+    } else if (isGuest) {
+      // Guest mode: allowed into the app (read-only browsing, gated features)
+      if (inAuthGroup) {
+        router.replace('/(tabs)');
+      }
     } else {
       if (!inAuthGroup) {
         router.replace('/(auth)/login');
@@ -39,7 +44,7 @@ export default function RootLayout() {
     }
 
     SplashScreen.hideAsync();
-  }, [initialized, session]);
+  }, [initialized, session, isGuest]);
 
   return (
     <SafeAreaProvider>

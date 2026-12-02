@@ -6,6 +6,7 @@ interface AuthState {
   user: User | null;
   profile: Profile | null;
   session: import('@supabase/supabase-js').Session | null;
+  isGuest: boolean;
   loading: boolean;
   error: string | null;
   initialized: boolean;
@@ -14,6 +15,8 @@ interface AuthState {
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (email: string, password: string, username: string) => Promise<{ error: string | null; needsLogin?: boolean }>;
   signOut: () => Promise<void>;
+  continueAsGuest: () => void;
+  exitGuest: () => void;
   loadProfile: (userId?: string) => Promise<void>;
 }
 
@@ -28,6 +31,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   profile: null,
   session: null,
+  isGuest: false,
   loading: false,
   error: null,
   initialized: false,
@@ -132,8 +136,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       await supabase.auth.signOut();
     } finally {
-      set({ user: null, profile: null, session: null, loading: false });
+      set({ user: null, profile: null, session: null, isGuest: false, loading: false });
     }
+  },
+
+  continueAsGuest: () => {
+    set({ isGuest: true, initialized: true });
+  },
+
+  exitGuest: () => {
+    set({ isGuest: false });
   },
 
   loadProfile: async (userId) => {

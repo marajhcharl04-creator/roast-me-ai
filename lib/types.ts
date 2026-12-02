@@ -82,9 +82,16 @@ export interface RoastBattle {
   winner_id: string | null;
   challenger_votes: number;
   opponent_votes: number;
+  // Migration 004 columns
+  challenger_opening_roast: string | null;
+  challenger_personality_id: string | null;
+  opponent_opening_roast: string | null;
+  opponent_personality_id: string | null;
+  voting_opens_at: string | null;
+  voting_closes_at: string | null;
   created_at: string;
   completed_at: string | null;
-  // Joined fields
+  // Joined fields (enriched in app layer)
   challenger_profile?: Profile;
   opponent_profile?: Profile;
   challenger_roast?: Roast;
@@ -150,6 +157,7 @@ export interface RoastGenerateRequest {
   intensity: number;
   input_text?: string;
   image_base64?: string;
+  image_path?: string;
 }
 
 export interface RoastGenerateResponse {

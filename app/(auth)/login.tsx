@@ -18,7 +18,7 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
-  const { signIn, loading } = useAuth();
+  const { signIn, continueAsGuest, loading } = useAuth();
   const router = useRouter();
 
   const handleSignIn = async () => {
@@ -36,7 +36,9 @@ export default function LoginScreen() {
   };
 
   const handleGuest = () => {
-    // Guest mode: proceed without signing in (limited features)
+    // Guest mode: set the flag first so the root layout guard permits
+    // navigation into (tabs) without a session.
+    continueAsGuest();
     router.replace('/(tabs)');
   };
 
