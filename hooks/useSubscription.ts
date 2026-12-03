@@ -79,9 +79,10 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     return get().credits >= ROAST_COSTS[cost];
   },
 
-  // Calls the upgrade-subscription Edge Function (service-role) instead of
-  // writing to subscriptions from the client — the RLS design blocks client
-  // writes on that table intentionally.
+  // Calls the upgrade-subscription Edge Function.
+  // In development (ALLOW_TEST_UPGRADES=true on the function), this grants
+  // a 'dev_test' Pro subscription.  In production this path is blocked by
+  // the Edge Function and the user must go through the payment flow.
   upgradeToPro: async (userId, plan) => {
     set({ loading: true, error: null });
     try {
@@ -99,15 +100,25 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
         body: JSON.stringify({ action: 'upgrade', plan }),
       });
 
-      const body: { error?: string; credits_remaining?: number; status?: string } =
-        await res.json();
-      if (!res.ok) throw new Error(body.error ?? `Upgrade failed (${res.status})`);
+      const body: {
+        error?: string;
+        credits_remaining?: number;
+        status?: string;
+        upgrade_source?: string;
+      } = await res.json();
+
+      if (!res.ok) {
+        // 403 means test upgrades are disabled (production mode)
+        const m = res.status === 403
+          ? 'Live payments are required to upgrade. Please use the payment flow.'
+          : (body.error ?? `Upgrade failed (${res.status})`);
+        throw new Error(m);
+      }
 
       set({
         isPro: true,
         credits: body.credits_remaining ?? PRO_MONTHLY_CREDITS,
       });
-      // Reload full subscription record
       await get().checkStatus(userId);
       return { error: null };
     } catch (err) {

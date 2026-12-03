@@ -8,7 +8,6 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
-  FlatList,
   Switch,
   RefreshControl,
 } from 'react-native';
@@ -16,128 +15,156 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
-import { PRO_PRICE_ZAR, PRO_MONTHLY_CREDITS } from '@/lib/constants';
-import type { AdminStats, AdminUser, Report } from '@/lib/types';
+import type { Report } from '@/lib/types';
+
+// ─── Types returned by the new admin RPCs ─────────────────────────────────────
+interface AdminStatsRpc {
+  total_users: number;
+  pro_subscriptions: number;
+  dev_test_subscriptions: number;
+  total_roasts: number;
+  total_battles: number;
+  pending_reports: number;
+  revenue_estimate_zar: number;
+}
+
+interface AdminUserRpc {
+  id: string;
+  username: string;
+  display_name: string | null;
+  is_admin: boolean;
+  is_banned: boolean;
+  banned_reason: string | null;
+  created_at: string;
+  subscription_status: string;
+  plan: string;
+  upgrade_source: string | null;
+  credits_remaining: number;
+  credits_reset_at: string | null;
+  roast_count: number;
+  battles_won: number;
+}
+
+interface UsageSummary {
+  total_credits_used: number;
+  total_tokens: number;
+  total_cost_estimate: number;
+  roast_count: number;
+  battle_count: number;
+  upgrade_count: number;
+}
 
 export default function AdminDashboard() {
   const { profile } = useAuth();
   const router = useRouter();
 
-  const [stats, setStats] = useState<AdminStats | null>(null);
-  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [stats, setStats] = useState<AdminStatsRpc | null>(null);
+  const [users, setUsers] = useState<AdminUserRpc[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [userOffset, setUserOffset] = useState(0);
+  const [hasMoreUsers, setHasMoreUsers] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const PAGE = 50;
 
   // Guard: only admins
   useEffect(() => {
-    if (!profile?.is_admin) {
+    if (profile && !profile.is_admin) {
       Alert.alert('Access Denied', 'Admin area is restricted.', [
         { text: 'OK', onPress: () => router.back() },
       ]);
     }
-  }, [profile]);
+  }, [profile?.is_admin]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (search = searchQuery, offset = 0) => {
     if (!profile?.is_admin) return;
     setError(null);
     try {
-      const [
-        { data: profilesData, error: profErr },
-        { data: subsData, error: subsErr },
-        { data: roastsData, error: roastsErr },
-        { data: reportsData, error: reportsErr },
-      ] = await Promise.all([
-        supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-        supabase.from('subscriptions').select('*'),
-        supabase.from('roasts').select('id, user_id').limit(1000),
+      // ── C1: Use secure admin RPCs — not raw table queries ─────────────────
+      const [statsRes, usersRes, reportsRes, usageRes] = await Promise.all([
+        supabase.rpc('get_admin_stats'),
+        supabase.rpc('get_admin_users', {
+          p_search: search,
+          p_limit: PAGE,
+          p_offset: offset,
+        }),
         supabase
           .from('reports')
           .select('*')
           .eq('status', 'pending')
           .order('created_at', { ascending: false }),
+        supabase.rpc('get_admin_usage_summary', { p_days: 30 }),
       ]);
 
-      if (profErr) throw profErr;
-      if (subsErr) throw subsErr;
-      if (reportsErr) throw reportsErr;
+      if (statsRes.error) throw statsRes.error;
+      if (usersRes.error) throw usersRes.error;
+      if (reportsRes.error) throw reportsRes.error;
 
-      const proSubs = (subsData ?? []).filter(
-        (s: { status: string }) => s.status === 'pro'
-      );
+      setStats(statsRes.data as AdminStatsRpc);
+      setUsage(usageRes.data as UsageSummary | null);
 
-      setStats({
-        total_users: profilesData?.length ?? 0,
-        active_subscriptions: proSubs.length,
-        total_roasts: roastsData?.length ?? 0,
-        revenue_estimate_zar: proSubs.length * PRO_PRICE_ZAR,
-      });
-
-      // Map users
-      const mappedUsers: AdminUser[] = (profilesData ?? []).map((p: Record<string, unknown>) => {
-        const sub = (subsData ?? []).find(
-          (s: { user_id: string }) => s.user_id === p.id
-        ) as { status: string; credits_remaining: number } | undefined;
-        const roastCount = (roastsData ?? []).filter(
-          (r: { user_id: string }) => r.user_id === p.id
-        ).length;
-        return {
-          id: p.id as string,
-          email: (p.email as string) ?? '',
-          username: (p.username as string) ?? '',
-          subscription_status: (sub?.status as 'free' | 'pro' | 'cancelled') ?? 'free',
-          credits_remaining: sub?.credits_remaining ?? 0,
-          roast_count: roastCount,
-          is_banned: (p.is_banned as boolean) ?? false,
-          created_at: p.created_at as string,
-        };
-      });
-      setUsers(mappedUsers);
-      setReports((reportsData ?? []) as Report[]);
+      const newUsers = (usersRes.data as AdminUserRpc[]) ?? [];
+      if (offset === 0) {
+        setUsers(newUsers);
+      } else {
+        setUsers((prev) => [...prev, ...newUsers]);
+      }
+      setHasMoreUsers(newUsers.length === PAGE);
+      setUserOffset(offset + newUsers.length);
+      setReports((reportsRes.data ?? []) as Report[]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin data.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [profile?.is_admin]);
+  }, [profile?.is_admin, searchQuery]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadData('', 0);
+  }, [profile?.is_admin]);
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadData();
+    setUserOffset(0);
+    loadData(searchQuery, 0);
   };
 
-  const handleBanToggle = async (adminUser: AdminUser) => {
+  const onSearch = (q: string) => {
+    setSearchQuery(q);
+    setUserOffset(0);
+    loadData(q, 0);
+  };
+
+  const handleBanToggle = async (u: AdminUserRpc) => {
     Alert.alert(
-      `${adminUser.is_banned ? 'Unban' : 'Ban'} @${adminUser.username}`,
-      adminUser.is_banned
+      `${u.is_banned ? 'Unban' : 'Ban'} @${u.username}`,
+      u.is_banned
         ? 'This will re-enable the account.'
-        : 'This will ban the account. The user will no longer be able to sign in.',
+        : 'This will ban the account. The user cannot create roasts, battles, or votes.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: adminUser.is_banned ? 'Unban' : 'Ban',
-          style: adminUser.is_banned ? 'default' : 'destructive',
+          text: u.is_banned ? 'Unban' : 'Ban',
+          style: u.is_banned ? 'default' : 'destructive',
           onPress: async () => {
             try {
+              // This call is guarded by the trigger from migration 006:
+              // only admins can flip is_banned.
               const { error } = await supabase
                 .from('profiles')
-                .update({ is_banned: !adminUser.is_banned })
-                .eq('id', adminUser.id);
+                .update({ is_banned: !u.is_banned })
+                .eq('id', u.id);
               if (error) throw error;
               setUsers((prev) =>
-                prev.map((u) =>
-                  u.id === adminUser.id ? { ...u, is_banned: !adminUser.is_banned } : u
-                )
+                prev.map((x) => x.id === u.id ? { ...x, is_banned: !u.is_banned } : x)
               );
             } catch (err) {
-              Alert.alert('Error', 'Failed to update ban status.');
+              Alert.alert('Error', err instanceof Error ? err.message : 'Failed to update ban status.');
             }
           },
         },
@@ -145,7 +172,7 @@ export default function AdminDashboard() {
     );
   };
 
-  const handleDismissReport = async (reportId: string, newStatus: 'reviewed' | 'dismissed' = 'dismissed') => {
+  const handleUpdateReport = async (reportId: string, newStatus: 'reviewed' | 'dismissed') => {
     try {
       const { error } = await supabase
         .from('reports')
@@ -157,12 +184,6 @@ export default function AdminDashboard() {
       Alert.alert('Error', 'Failed to update report.');
     }
   };
-
-  const filteredUsers = users.filter(
-    (u) =>
-      u.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchQuery.toLowerCase())
-  );
 
   if (!profile?.is_admin) {
     return (
@@ -201,33 +222,54 @@ export default function AdminDashboard() {
           </View>
         )}
 
-        {/* Stats */}
+        {/* ── Stats grid ─────────────────────────────────────────────────── */}
         {stats && (
-          <View style={styles.statsGrid}>
-            <StatCard label="Total Users" value={stats.total_users} emoji="👤" />
-            <StatCard label="Pro Subs" value={stats.active_subscriptions} emoji="✨" />
-            <StatCard label="Total Roasts" value={stats.total_roasts} emoji="🔥" />
-            <StatCard
-              label="Revenue Est."
-              value={`R${stats.revenue_estimate_zar.toLocaleString()}`}
-              emoji="💰"
-            />
+          <>
+            <View style={styles.statsGrid}>
+              <StatCard label="Total Users"   value={stats.total_users}           emoji="👤" />
+              <StatCard label="Paid Pro"       value={stats.pro_subscriptions}     emoji="✨" />
+              <StatCard label="Total Roasts"  value={stats.total_roasts}          emoji="🔥" />
+              <StatCard label="Revenue Est."  value={`R${stats.revenue_estimate_zar.toLocaleString()}`} emoji="💰" />
+            </View>
+            {stats.dev_test_subscriptions > 0 && (
+              <View style={styles.devTestBanner}>
+                <Text style={styles.devTestText}>
+                  ⚠️ {stats.dev_test_subscriptions} dev-test subscription{stats.dev_test_subscriptions > 1 ? 's' : ''} active —
+                  not counted in revenue. Disable ALLOW_TEST_UPGRADES in production.
+                </Text>
+              </View>
+            )}
+          </>
+        )}
+
+        {/* ── AI usage (last 30 days) ─────────────────────────────────────── */}
+        {usage && (
+          <View style={styles.usageCard}>
+            <Text style={styles.usageTitle}>📊 AI Usage (last 30 days)</Text>
+            <View style={styles.usageRow}>
+              <View style={styles.usageStat}>
+                <Text style={styles.usageValue}>{usage.roast_count.toLocaleString()}</Text>
+                <Text style={styles.usageLabel}>Roasts</Text>
+              </View>
+              <View style={styles.usageStat}>
+                <Text style={styles.usageValue}>{(usage.total_tokens / 1000).toFixed(1)}k</Text>
+                <Text style={styles.usageLabel}>Tokens</Text>
+              </View>
+              <View style={styles.usageStat}>
+                <Text style={styles.usageValue}>${(usage.total_cost_estimate).toFixed(2)}</Text>
+                <Text style={styles.usageLabel}>AI Cost</Text>
+              </View>
+              <View style={styles.usageStat}>
+                <Text style={styles.usageValue}>{usage.total_credits_used.toLocaleString()}</Text>
+                <Text style={styles.usageLabel}>Credits</Text>
+              </View>
+            </View>
           </View>
         )}
 
-        {/* AI Usage note */}
-        <View style={styles.usageCard}>
-          <Text style={styles.usageTitle}>📊 AI Usage</Text>
-          <Text style={styles.usageNote}>
-            Detailed AI token usage and cost breakdown is logged in the{' '}
-            <Text style={styles.usageCode}>usage_records</Text> table.
-            {'\n'}Query Supabase directly or add a chart component in the next iteration.
-          </Text>
-        </View>
-
-        {/* Reports */}
+        {/* ── Reports ────────────────────────────────────────────────────── */}
         <Text style={styles.sectionTitle}>
-          🚨 Pending Reports ({reports.length})
+          🚨 Pending Reports ({reports.length}{stats ? ` / ${stats.pending_reports}` : ''})
         </Text>
         {reports.length === 0 ? (
           <View style={styles.emptyCard}>
@@ -243,13 +285,13 @@ export default function AdminDashboard() {
               <View style={styles.reportActions}>
                 <TouchableOpacity
                   style={styles.dismissBtn}
-                  onPress={() => handleDismissReport(r.id, 'reviewed')}
+                  onPress={() => handleUpdateReport(r.id, 'reviewed')}
                 >
                   <Text style={styles.dismissBtnText}>✓ Reviewed</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.dismissBtn, styles.dismissBtnAlt]}
-                  onPress={() => handleDismissReport(r.id, 'dismissed')}
+                  onPress={() => handleUpdateReport(r.id, 'dismissed')}
                 >
                   <Text style={styles.dismissBtnText}>✕ Dismiss</Text>
                 </TouchableOpacity>
@@ -258,41 +300,38 @@ export default function AdminDashboard() {
           ))
         )}
 
-        {/* User search */}
-        <Text style={styles.sectionTitle}>👥 Users ({users.length})</Text>
+        {/* ── User management ────────────────────────────────────────────── */}
+        <Text style={styles.sectionTitle}>
+          👥 Users {stats ? `(${stats.total_users} total)` : ''}
+        </Text>
         <TextInput
           style={styles.searchInput}
-          placeholder="Search by email or username…"
+          placeholder="Search by username…"
           placeholderTextColor="#9CA3AF"
           value={searchQuery}
-          onChangeText={setSearchQuery}
+          onChangeText={onSearch}
           autoCapitalize="none"
           autoCorrect={false}
         />
 
-        {filteredUsers.map((u) => (
+        {users.map((u) => (
           <View key={u.id} style={styles.userCard}>
             <View style={styles.userInfo}>
               <View style={styles.userNameRow}>
                 <Text style={styles.userUsername}>@{u.username}</Text>
-                {u.is_banned && (
-                  <View style={styles.bannedBadge}>
-                    <Text style={styles.bannedBadgeText}>BANNED</Text>
-                  </View>
-                )}
+                {u.is_admin  && <View style={[styles.badge, styles.badgeAdmin]}><Text style={styles.badgeText}>ADMIN</Text></View>}
+                {u.is_banned && <View style={[styles.badge, styles.badgeBanned]}><Text style={styles.badgeText}>BANNED</Text></View>}
               </View>
-              <Text style={styles.userEmail}>{u.email || '—'}</Text>
               <View style={styles.userMeta}>
-                <Text
-                  style={[
-                    styles.userSubBadge,
-                    u.subscription_status === 'pro' && styles.userSubBadgePro,
-                  ]}
-                >
+                <Text style={[
+                  styles.userSubBadge,
+                  u.subscription_status === 'pro' && styles.userSubBadgePro,
+                ]}>
                   {u.subscription_status.toUpperCase()}
+                  {u.upgrade_source === 'dev_test' ? ' (TEST)' : ''}
                 </Text>
                 <Text style={styles.userStats}>
-                  🔥 {u.credits_remaining} · 💬 {u.roast_count}
+                  🔥 {u.credits_remaining} · 💬 {u.roast_count} · ⚔️ {u.battles_won}W
                 </Text>
               </View>
             </View>
@@ -304,7 +343,17 @@ export default function AdminDashboard() {
             />
           </View>
         ))}
-        {filteredUsers.length === 0 && searchQuery.length > 0 && (
+
+        {hasMoreUsers && (
+          <TouchableOpacity
+            style={styles.loadMoreBtn}
+            onPress={() => loadData(searchQuery, userOffset)}
+          >
+            <Text style={styles.loadMoreText}>Load more users…</Text>
+          </TouchableOpacity>
+        )}
+
+        {users.length === 0 && searchQuery.length > 0 && (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>No users match "{searchQuery}"</Text>
           </View>
@@ -314,15 +363,7 @@ export default function AdminDashboard() {
   );
 }
 
-function StatCard({
-  label,
-  value,
-  emoji,
-}: {
-  label: string;
-  value: number | string;
-  emoji: string;
-}) {
+function StatCard({ label, value, emoji }: { label: string; value: number | string; emoji: string }) {
   return (
     <View style={styles.statCard}>
       <Text style={styles.statEmoji}>{emoji}</Text>
@@ -340,112 +381,70 @@ const styles = StyleSheet.create({
   deniedText: { color: '#FF4444', fontSize: 18, fontWeight: '700' },
   title: { fontSize: 24, fontWeight: '800', color: '#FFFFFF', marginBottom: 20 },
   errorBox: {
-    backgroundColor: '#3A1515',
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 16,
-    borderLeftWidth: 3,
-    borderLeftColor: '#FF4444',
+    backgroundColor: '#3A1515', borderRadius: 10, padding: 12, marginBottom: 16,
+    borderLeftWidth: 3, borderLeftColor: '#FF4444',
   },
   errorText: { color: '#FF8888', fontSize: 13 },
-  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 20 },
+  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 14 },
   statCard: {
-    flex: 1,
-    minWidth: '45%',
-    backgroundColor: '#1A1A1A',
-    borderRadius: 14,
-    padding: 18,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#2D2D2D',
+    flex: 1, minWidth: '45%', backgroundColor: '#1A1A1A', borderRadius: 14,
+    padding: 18, alignItems: 'center', borderWidth: 1, borderColor: '#2D2D2D',
   },
   statEmoji: { fontSize: 24, marginBottom: 8 },
   statValue: { fontSize: 24, fontWeight: '800', color: '#FFFFFF' },
   statLabel: { color: '#9CA3AF', fontSize: 12, marginTop: 4 },
+  devTestBanner: {
+    backgroundColor: '#2A1A0E', borderRadius: 8, padding: 10, marginBottom: 16,
+    borderLeftWidth: 3, borderLeftColor: '#FF6B2B',
+  },
+  devTestText: { color: '#FF9A6B', fontSize: 12 },
   usageCard: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: '#2D2D2D',
+    backgroundColor: '#1A1A1A', borderRadius: 14, padding: 16, marginBottom: 20,
+    borderWidth: 1, borderColor: '#2D2D2D',
   },
-  usageTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', marginBottom: 8 },
-  usageNote: { color: '#9CA3AF', fontSize: 13, lineHeight: 20 },
-  usageCode: { color: '#8B5CF6', fontFamily: 'monospace' },
+  usageTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', marginBottom: 12 },
+  usageRow: { flexDirection: 'row' },
+  usageStat: { flex: 1, alignItems: 'center' },
+  usageValue: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  usageLabel: { color: '#9CA3AF', fontSize: 11, marginTop: 2 },
   sectionTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '700', marginBottom: 12, marginTop: 8 },
-  emptyCard: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 10,
-    padding: 16,
-    alignItems: 'center',
-    marginBottom: 12,
-  },
+  emptyCard: { backgroundColor: '#1A1A1A', borderRadius: 10, padding: 16, alignItems: 'center', marginBottom: 12 },
   emptyText: { color: '#9CA3AF', fontSize: 13 },
   reportCard: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 10,
-    padding: 14,
-    marginBottom: 10,
-    borderLeftWidth: 3,
-    borderLeftColor: '#FF4444',
-    gap: 6,
+    backgroundColor: '#1A1A1A', borderRadius: 10, padding: 14, marginBottom: 10,
+    borderLeftWidth: 3, borderLeftColor: '#FF4444', gap: 6,
   },
   reportReason: { color: '#FFFFFF', fontSize: 14 },
   reportDate: { color: '#9CA3AF', fontSize: 11 },
   reportActions: { flexDirection: 'row', gap: 8, marginTop: 4 },
-  dismissBtn: {
-    flex: 1,
-    backgroundColor: '#2D2D2D',
-    borderRadius: 6,
-    paddingVertical: 7,
-    alignItems: 'center',
-  },
+  dismissBtn: { flex: 1, backgroundColor: '#2D2D2D', borderRadius: 6, paddingVertical: 7, alignItems: 'center' },
   dismissBtnAlt: { backgroundColor: '#1A1A2A' },
   dismissBtnText: { color: '#9CA3AF', fontSize: 12, fontWeight: '600' },
   searchInput: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    color: '#FFFFFF',
-    fontSize: 14,
-    borderWidth: 1,
-    borderColor: '#2D2D2D',
-    marginBottom: 12,
+    backgroundColor: '#1A1A1A', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 11,
+    color: '#FFFFFF', fontSize: 14, borderWidth: 1, borderColor: '#2D2D2D', marginBottom: 12,
   },
   userCard: {
-    backgroundColor: '#1A1A1A',
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#2D2D2D',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    backgroundColor: '#1A1A1A', borderRadius: 12, padding: 14, marginBottom: 8,
+    borderWidth: 1, borderColor: '#2D2D2D', flexDirection: 'row', alignItems: 'center', gap: 10,
   },
-  userInfo: { flex: 1, gap: 2 },
-  userNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  bannedBadge: {
-    backgroundColor: '#7A1A1A',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  bannedBadgeText: { color: '#FF6666', fontSize: 9, fontWeight: '800' },
+  userInfo: { flex: 1, gap: 4 },
+  userNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  badge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
+  badgeAdmin:  { backgroundColor: '#3B1F8C' },
+  badgeBanned: { backgroundColor: '#7A1A1A' },
+  badgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '800' },
   userUsername: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  userEmail: { color: '#9CA3AF', fontSize: 12 },
-  userMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  userMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   userSubBadge: {
-    backgroundColor: '#2D2D2D',
-    color: '#9CA3AF',
-    fontSize: 10,
-    fontWeight: '800',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    backgroundColor: '#2D2D2D', color: '#9CA3AF', fontSize: 10, fontWeight: '800',
+    paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
   },
   userSubBadgePro: { backgroundColor: '#3B1F8C', color: '#C4B5FD' },
   userStats: { color: '#6B7280', fontSize: 11 },
+  loadMoreBtn: {
+    backgroundColor: '#1A1A1A', borderRadius: 10, paddingVertical: 12, alignItems: 'center',
+    marginTop: 8, borderWidth: 1, borderColor: '#2D2D2D',
+  },
+  loadMoreText: { color: '#9CA3AF', fontSize: 13, fontWeight: '600' },
 });

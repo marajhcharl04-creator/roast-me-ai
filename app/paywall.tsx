@@ -30,6 +30,28 @@ export default function PaywallScreen() {
   const router = useRouter();
   const [restoring, setRestoring] = useState(false);
 
+  // Shared helper for the dev-test upgrade path.
+  // The Edge Function blocks this call when ALLOW_TEST_UPGRADES is not set,
+  // so it is safe to call in both dev and production builds.
+  const activateDevTest = async () => {
+    if (!user) return;
+    const { error } = await upgradeToPro(user.id, 'dev_test_pro');
+    if (error) {
+      Alert.alert(
+        'Upgrade Not Available',
+        error.includes('Live payments')
+          ? 'Live payment integration is required to upgrade in production.\n\nConnect Google Play Billing or Stripe/Yoco to enable subscriptions.'
+          : error
+      );
+    } else {
+      Alert.alert(
+        '🎉 Dev Test Pro Activated',
+        'This is a development-only test subscription (upgrade_source = dev_test). It will be blocked in production.',
+        [{ text: "Let's Go!", onPress: () => router.back() }]
+      );
+    }
+  };
+
   const handleSubscribe = async () => {
     if (!user) {
       router.push('/(auth)/login');
@@ -37,52 +59,24 @@ export default function PaywallScreen() {
     }
 
     if (Platform.OS === 'android') {
-      // TODO: Replace this with real Google Play billing via react-native-purchases
-      // For now, simulate a successful subscription for development/testing
       Alert.alert(
-        '🛍️ Google Play',
-        'In production, this opens Google Play billing (R49/month).\n\nFor testing, tap "Activate Test" to simulate a Pro subscription.',
+        '🛍️ Google Play Billing',
+        'Google Play Billing (react-native-purchases) is not yet wired up.\n\nIn production this opens the Play Store subscription flow.\n\nFor development: tap "Dev Test" to activate a test subscription.',
         [
           { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Activate Test',
-            onPress: async () => {
-              const { error } = await upgradeToPro(user.id, 'pro_monthly');
-              if (error) {
-                Alert.alert('Error', error);
-              } else {
-                Alert.alert('🎉 Pro Activated!', 'Your test Pro subscription is active.', [
-                  { text: 'Let\'s Go!', onPress: () => router.back() },
-                ]);
-              }
-            },
-          },
+          { text: 'Dev Test', onPress: activateDevTest },
         ]
       );
     } else if (Platform.OS === 'web') {
-      // TODO: Integrate Stripe / Yoco / PayStack checkout
       Alert.alert(
         '💳 Web Payment',
-        `Web payment integration (Stripe / Yoco) will be added here.\n\nPrice: R${PRO_PRICE_ZAR}/month\n\nFor now, tap "Test Mode" to activate Pro.`,
+        `Stripe / Yoco / PayStack integration is not yet wired up.\n\nPrice: R${PRO_PRICE_ZAR}/month\n\nFor development: tap "Dev Test" to activate a test subscription.`,
         [
           { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Test Mode',
-            onPress: async () => {
-              const { error } = await upgradeToPro(user.id, 'pro_monthly_web');
-              if (error) {
-                Alert.alert('Error', error);
-              } else {
-                Alert.alert('🎉 Pro Activated!', 'Your test Pro subscription is active.', [
-                  { text: 'Let\'s Go!', onPress: () => router.back() },
-                ]);
-              }
-            },
-          },
+          { text: 'Dev Test', onPress: activateDevTest },
         ]
       );
     } else {
-      // iOS — react-native-purchases StoreKit integration would go here
       Alert.alert(
         'iOS Billing',
         'App Store billing (react-native-purchases) will be configured here.\n\nThis app is currently targeting Android & Web.',
@@ -93,7 +87,7 @@ export default function PaywallScreen() {
 
   const handleRestore = () => {
     setRestoring(true);
-    // TODO: Real restore via react-native-purchases
+    // TODO: Real restore via react-native-purchases / Stripe customer portal
     setTimeout(() => {
       setRestoring(false);
       Alert.alert(

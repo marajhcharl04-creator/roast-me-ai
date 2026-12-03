@@ -60,21 +60,36 @@ export default function BattleScreen() {
     setLoading(true);
     setError(null);
     try {
-      const { data, error: err } = await supabase
+      // ── Load user's own battles (participant view) ────────────────────────
+      const { data: myBattles, error: err } = await supabase
         .from('roast_battles')
         .select('*')
         .or(`challenger_id.eq.${user.id},opponent_id.eq.${user.id}`)
         .order('created_at', { ascending: false });
       if (err) throw err;
 
-      const rawBattles = (data ?? []) as BattleWithDetails[];
+      // ── C3: Also load active battles the user can vote in ─────────────────
+      // The battles_select_active_voting policy (migration 008) makes these readable.
+      const { data: publicBattles } = await supabase
+        .from('roast_battles')
+        .select('*')
+        .eq('status', 'active')
+        .not('challenger_id', 'eq', user.id)
+        .not('opponent_id', 'eq', user.id)
+        .gt('voting_closes_at', new Date().toISOString())
+        .order('voting_opens_at', { ascending: false })
+        .limit(20);
 
-      // Enrich with usernames and vote status
+      // Merge: own battles first, then public ones (deduplicate by id)
+      const ownIds = new Set((myBattles ?? []).map((b: { id: string }) => b.id));
+      const merged = [
+        ...(myBattles ?? []),
+        ...(publicBattles ?? []).filter((b: { id: string }) => !ownIds.has(b.id)),
+      ] as BattleWithDetails[];
+
+      // Enrich with usernames
       const userIds = new Set<string>();
-      rawBattles.forEach((b) => {
-        userIds.add(b.challenger_id);
-        userIds.add(b.opponent_id);
-      });
+      merged.forEach((b) => { userIds.add(b.challenger_id); userIds.add(b.opponent_id); });
 
       const { data: profiles } = await supabase
         .from('profiles')
@@ -87,7 +102,7 @@ export default function BattleScreen() {
       });
 
       // Check if current user has already voted in active battles
-      const activeBattleIds = rawBattles
+      const activeBattleIds = merged
         .filter((b) => b.status === 'active')
         .map((b) => b.id);
 
@@ -101,14 +116,12 @@ export default function BattleScreen() {
         votedBattleIds = new Set((myVotes ?? []).map((v: { battle_id: string }) => v.battle_id));
       }
 
-      const enriched: BattleWithDetails[] = rawBattles.map((b) => ({
+      setBattles(merged.map((b) => ({
         ...b,
         challenger_username: profileMap[b.challenger_id] ?? 'Unknown',
         opponent_username: profileMap[b.opponent_id] ?? 'Unknown',
         user_has_voted: votedBattleIds.has(b.id),
-      }));
-
-      setBattles(enriched);
+      })));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load battles.');
     } finally {
@@ -168,12 +181,12 @@ export default function BattleScreen() {
 
       Alert.alert(
         '⚔️ Challenge Sent!',
-        `Your battle invite to @${opponentUsername} has been sent. May the best roaster win.`,
+        `Your battle invite to @${opponentUsername} has been sent.\n\nCredits (${ROAST_COSTS.battle} each) will be deducted when your opponent accepts.`,
       );
       setOpponentUsername('');
       setOpeningRoast('');
       setShowCreateForm(false);
-      if (user) await refreshCredits(user.id);
+      // No credit deduction here — happens server-side in accept_battle()
       loadBattles();
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to create battle.');
@@ -199,6 +212,7 @@ export default function BattleScreen() {
       setAcceptBattleId(null);
       setAcceptRoast('');
       Alert.alert('⚔️ Battle Accepted!', 'Voting is now open for 24 hours. May the best roast win.');
+      if (user) await refreshCredits(user.id);
       loadBattles();
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Failed to accept battle.');
@@ -390,7 +404,7 @@ export default function BattleScreen() {
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
                 <Text style={styles.sendBtnText}>
-                  ⚔️ Send Challenge ({ROAST_COSTS.battle} credits)
+                  ⚔️ Send Challenge (credits deducted on accept)
                 </Text>
               )}
             </TouchableOpacity>
@@ -475,7 +489,7 @@ export default function BattleScreen() {
         {/* ─── Active battles (voting) ────────────────────────────────────── */}
         {battles.some((b) => b.status === 'active') && (
           <>
-            <Text style={styles.sectionTitle}>🔥 Live Battles</Text>
+            <Text style={styles.sectionTitle}>🔥 Live Battles — Vote Now</Text>
             {battles
               .filter((b) => b.status === 'active')
               .map((b) => {

@@ -266,6 +266,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
     let storedImagePath: string | null = image_path ?? null;
 
     if (roast_type === 'photo' && image_path && !image_base64) {
+      // ── S5: Verify the path belongs to the authenticated user ─────────────
+      // Path must start with <user_id>/ and contain no traversal segments.
+      const expectedPrefix = `${user.id}/`;
+      if (
+        !image_path.startsWith(expectedPrefix) ||
+        image_path.includes('..') ||
+        image_path.startsWith('/')
+      ) {
+        return json(
+          { error: 'image_path must be within your own storage folder' },
+          403
+        );
+      }
+
       // Download from private storage using service_role
       const { data: fileData, error: downloadErr } = await adminClient.storage
         .from('roast-images')
