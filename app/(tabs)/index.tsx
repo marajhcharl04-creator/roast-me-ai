@@ -13,7 +13,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
 import { useRoast } from '@/hooks/useRoast';
-import { ROAST_PERSONALITIES, FREE_LIMITS, ROAST_COSTS } from '@/lib/constants';
+import { ROAST_PERSONALITIES, ROAST_COSTS } from '@/lib/constants';
 import CreditBadge from '@/components/CreditBadge';
 import UpgradeBanner from '@/components/UpgradeBanner';
 import { getPersonality } from '@/hooks/useRoast';
@@ -44,12 +44,11 @@ export default function HomeScreen() {
 
   const displayName = profile?.display_name ?? profile?.username ?? user?.email?.split('@')[0] ?? 'Guest';
 
-  const todayStr = new Date().toDateString();
-  const roastsToday = roasts.filter((r) => new Date(r.created_at).toDateString() === todayStr);
-  const usedToday = roastsToday.length;
-  const dailyFreeLimit = FREE_LIMITS.photo_roasts + FREE_LIMITS.text_roasts;
-
   const recentRoasts = roasts.slice(0, 3);
+
+  // Today's roast count (display only)
+  const todayStr = new Date().toDateString();
+  const usedToday = roasts.filter((r) => new Date(r.created_at).toDateString() === todayStr).length;
 
   const renderPersonality = ({ item }: { item: (typeof ROAST_PERSONALITIES)[number] }) => (
     <TouchableOpacity
@@ -94,14 +93,12 @@ export default function HomeScreen() {
           <View style={styles.statsRow}>
             <View style={styles.statItem}>
               <Text style={styles.statValue}>{usedToday}</Text>
-              <Text style={styles.statLabel}>used</Text>
+              <Text style={styles.statLabel}>used today</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statItem}>
-              <Text style={styles.statValue}>
-                {isPro ? credits : Math.max(0, dailyFreeLimit - usedToday)}
-              </Text>
-              <Text style={styles.statLabel}>{isPro ? 'credits left' : 'free left'}</Text>
+              <Text style={styles.statValue}>{credits}</Text>
+              <Text style={styles.statLabel}>credits left</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statItem}>

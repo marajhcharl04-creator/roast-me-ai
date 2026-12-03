@@ -52,7 +52,10 @@ export const ROAST_PERSONALITIES: RoastPersonality[] = [
   },
 ];
 
-// ─── Free tier limits (per session / per day) ─────────────────────────────────
+// ─── Free tier allowance ─────────────────────────────────────────────────────
+// Starter credits = 25, covering: 2 photo roasts (10 each) + 1 text roast (3)
+// = 23 credits used, 2 spare. See migration 009.
+export const FREE_STARTER_CREDITS = 25;
 export const FREE_LIMITS = {
   photo_roasts: 2,
   text_roasts: 1,
