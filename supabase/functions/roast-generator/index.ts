@@ -1,6 +1,11 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// Roast Me AI — Edge Function: roast-generator
+// Roast Me AI — Edge Function: roast-generator  (v3 — S6 fix)
 // Deno runtime. Deploy: supabase functions deploy roast-generator
+//
+// S6 fix: image_base64 is no longer accepted from clients.
+// image_path (storage) is the only client-facing image input.
+// The base64 produced internally from the storage download is validated
+// for decoded size and MIME magic bytes before reaching OpenAI.
 // ═══════════════════════════════════════════════════════════════════════════
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -55,6 +60,68 @@ const BLOCKED_PATTERNS = [
   /\b(isis|nazi\s*solute|heil\s*hitler)\b/i,
 ];
 
+// Maximum decoded image size enforced server-side (matches the storage bucket
+// limit of 5 MB set in migration 002).
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+// Allowed MIME types and their identifying magic-byte signatures.
+// We sniff the first bytes of the decoded binary to verify content-type
+// independently of any extension or caller-supplied MIME header.
+const IMAGE_SIGNATURES: Array<{ mime: string; bytes: number[]; offset?: number }> = [
+  { mime: 'image/jpeg', bytes: [0xff, 0xd8, 0xff] },
+  { mime: 'image/png',  bytes: [0x89, 0x50, 0x4e, 0x47] },
+  { mime: 'image/webp', bytes: [0x52, 0x49, 0x46, 0x46], offset: 0 }, // RIFF at 0 + WEBP at 8
+  { mime: 'image/gif',  bytes: [0x47, 0x49, 0x46, 0x38] },            // GIF87a / GIF89a
+  // HEIC/HEIF: ftyp box; bytes 4–7 are "ftyp"
+  { mime: 'image/heic', bytes: [0x66, 0x74, 0x79, 0x70], offset: 4 },
+];
+
+/**
+ * Inspect the first bytes of a Uint8Array to determine its MIME type.
+ * Returns null if the bytes do not match any supported image format.
+ */
+function sniffImageMime(bytes: Uint8Array): string | null {
+  for (const sig of IMAGE_SIGNATURES) {
+    const off = sig.offset ?? 0;
+    if (bytes.length < off + sig.bytes.length) continue;
+    const matches = sig.bytes.every((b, i) => bytes[off + i] === b);
+    if (!matches) continue;
+    // Extra check for WEBP: bytes 8–11 must be "W","E","B","P"
+    if (sig.mime === 'image/webp') {
+      if (bytes.length < 12) continue;
+      const webp = [0x57, 0x45, 0x42, 0x50];
+      if (!webp.every((b, i) => bytes[8 + i] === b)) continue;
+    }
+    return sig.mime;
+  }
+  return null;
+}
+
+/**
+ * Build a validated data-URL from a raw binary Uint8Array.
+ * Returns an error string if validation fails, otherwise returns the data-URL.
+ */
+function buildValidatedDataUrl(
+  bytes: Uint8Array
+): { dataUrl: string; mime: string } | { error: string } {
+  if (bytes.length === 0) {
+    return { error: 'Image data is empty' };
+  }
+  if (bytes.length > MAX_IMAGE_BYTES) {
+    return {
+      error: `Image exceeds the 5 MB size limit (received ${(bytes.length / 1024 / 1024).toFixed(2)} MB)`,
+    };
+  }
+  const mime = sniffImageMime(bytes);
+  if (!mime) {
+    return { error: 'Unsupported image format. Please use JPEG, PNG, WebP, GIF, or HEIC.' };
+  }
+  // Build base64 from raw bytes
+  let binary = '';
+  bytes.forEach((b) => { binary += String.fromCharCode(b); });
+  return { dataUrl: `data:${mime};base64,${btoa(binary)}`, mime };
+}
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -66,8 +133,9 @@ interface RoastRequest {
   personality_id: string;
   intensity: number;
   input_text?: string;
-  image_base64?: string;
-  image_path?: string;   // storage path in roast-images bucket (preferred)
+  // S6 fix: image_base64 is no longer accepted from clients.
+  // image_path (private Supabase storage) is the only accepted image input.
+  image_path?: string;
 }
 
 interface OpenAIMessage {
@@ -213,15 +281,29 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // ─── 2. Parse & validate request ─────────────────────────────────────────
-    const body = (await req.json()) as RoastRequest;
+    const body = (await req.json()) as RoastRequest & { image_base64?: unknown };
     const {
       roast_type,
       personality_id,
       intensity,
       input_text,
-      image_base64,
       image_path,
     } = body;
+
+    // ── S6 fix: reject any request that includes image_base64 ─────────────
+    // This field has been removed from the client contract. Any caller sending
+    // it is bypassing the storage ownership path and must be rejected immediately,
+    // before any credit check, to prevent cost exploitation.
+    if (body.image_base64 !== undefined && body.image_base64 !== null) {
+      return json(
+        {
+          error:
+            'image_base64 is no longer accepted. Upload your image to Supabase Storage ' +
+            'and provide the storage path via image_path.',
+        },
+        400
+      );
+    }
 
     if (!['photo', 'text'].includes(roast_type)) {
       return json({ error: 'roast_type must be "photo" or "text"' }, 400);
@@ -232,8 +314,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (roast_type === 'text' && (!input_text || input_text.trim().length === 0)) {
       return json({ error: 'input_text is required for text roasts' }, 400);
     }
-    if (roast_type === 'photo' && !image_base64 && !image_path) {
-      return json({ error: 'image_base64 or image_path is required for photo roasts' }, 400);
+    if (roast_type === 'photo' && !image_path) {
+      return json({ error: 'image_path is required for photo roasts' }, 400);
     }
     if (input_text && !passesSafetyFilter(input_text)) {
       return json({ error: 'Input rejected by safety filter' }, 422);
@@ -261,13 +343,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    // ─── 4. Resolve photo: use storage path (preferred) or fall back to raw base64
-    let resolvedImageBase64: string | null = image_base64 ?? null;
+    // ─── 4. Resolve photo: download from private storage and validate ────────
+    // image_path is the only accepted image input (S6 fix).
+    // Ownership and content validation happen here, before credit DEDUCTION
+    // (step 5). The credit check at step 3 is advisory — no credits are
+    // consumed until deduct_credits is called at step 5.
+    let resolvedImageDataUrl: string | null = null;
     let storedImagePath: string | null = image_path ?? null;
 
-    if (roast_type === 'photo' && image_path && !image_base64) {
+    if (roast_type === 'photo' && image_path) {
       // ── S5: Verify the path belongs to the authenticated user ─────────────
-      // Path must start with <user_id>/ and contain no traversal segments.
       const expectedPrefix = `${user.id}/`;
       if (
         !image_path.startsWith(expectedPrefix) ||
@@ -285,16 +370,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .from('roast-images')
         .download(image_path);
       if (downloadErr) {
-        return json({ error: `Failed to retrieve image: ${downloadErr.message}` }, 400);
+        return json({ error: 'Failed to retrieve image. Please re-upload and try again.' }, 400);
       }
-      // Convert blob → base64
+
+      // Convert blob → Uint8Array for validation
       const arrayBuffer = await fileData.arrayBuffer();
       const uint8Array = new Uint8Array(arrayBuffer);
-      let binary = '';
-      uint8Array.forEach((b) => { binary += String.fromCharCode(b); });
-      const ext = image_path.split('.').pop()?.toLowerCase() ?? 'jpg';
-      const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-      resolvedImageBase64 = `data:${mime};base64,${btoa(binary)}`;
+
+      // ── S6 fix: validate decoded size and MIME via magic bytes ─────────────
+      // This runs on the actual binary content regardless of filename or
+      // content-type header — cannot be spoofed by the caller.
+      const validated = buildValidatedDataUrl(uint8Array);
+      if ('error' in validated) {
+        return json({ error: validated.error }, 422);
+      }
+      resolvedImageDataUrl = validated.dataUrl;
     }
     const systemPrompt = buildSystemPrompt(personality_id, intensityLevel);
     const model = roast_type === 'photo' ? 'gpt-4o' : 'gpt-4o-mini';
@@ -315,11 +405,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
         },
       ];
     } else {
-      // Photo roast: vision message with the image (data URL)
+      // Photo roast: vision message with the validated data-URL.
       // Note: we roast the CONTENT/scene of the photo, never identify people.
-      const imageDataUrl = resolvedImageBase64!.startsWith('data:')
-        ? resolvedImageBase64!
-        : `data:image/jpeg;base64,${resolvedImageBase64}`;
+      const imageDataUrl = resolvedImageDataUrl!;
       messages = [
         ...messages,
         {

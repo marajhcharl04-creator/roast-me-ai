@@ -156,7 +156,7 @@ export interface RoastGenerateRequest {
   personality_id: string;
   intensity: number;
   input_text?: string;
-  image_base64?: string;
+  // image_base64 removed (S6 fix) — use image_path only
   image_path?: string;
 }
 
