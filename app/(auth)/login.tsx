@@ -107,6 +107,15 @@ export default function LoginScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              style={styles.forgotBtn}
+              onPress={() => router.push('/(auth)/forgot-password')}
+              accessibilityRole="link"
+              accessibilityLabel="Forgot password"
+            >
+              <Text style={styles.forgotText}>Forgot password?</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
               style={[styles.btn, styles.btnGuest]}
               onPress={handleGuest}
               accessibilityRole="button"
@@ -177,6 +186,8 @@ const styles = StyleSheet.create({
   btnDisabled: { opacity: 0.6 },
   btnGuest: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#3D3D3D' },
   btnGuestText: { color: '#9CA3AF', fontWeight: '600', fontSize: 15 },
+  forgotBtn: { alignItems: 'center', marginTop: 12, paddingVertical: 4 },
+  forgotText: { color: '#FF6B2B', fontSize: 14, fontWeight: '600' },
   footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 32 },
   footerText: { color: '#9CA3AF', fontSize: 14 },
   footerLink: { color: '#FF6B2B', fontWeight: '700', fontSize: 14 },

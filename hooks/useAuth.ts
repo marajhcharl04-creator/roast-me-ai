@@ -7,6 +7,7 @@ interface AuthState {
   profile: Profile | null;
   session: import('@supabase/supabase-js').Session | null;
   isGuest: boolean;
+  isPasswordRecovery: boolean;    // true when a recovery link has been opened
   loading: boolean;
   error: string | null;
   initialized: boolean;
@@ -18,6 +19,9 @@ interface AuthState {
   continueAsGuest: () => void;
   exitGuest: () => void;
   loadProfile: (userId?: string) => Promise<void>;
+  resetPasswordForEmail: (email: string) => Promise<{ error: string | null }>;
+  updatePassword: (newPassword: string) => Promise<{ error: string | null }>;
+  clearPasswordRecovery: () => void;
 }
 
 function errorMessage(err: unknown): string {
@@ -32,6 +36,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   profile: null,
   session: null,
   isGuest: false,
+  isPasswordRecovery: false,
   loading: false,
   error: null,
   initialized: false,
@@ -67,6 +72,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
             }
           : null;
         set({ session: newSession, user: newUser });
+
+        // PASSWORD_RECOVERY: a valid recovery link was opened.
+        // Set the flag so the reset-password screen can detect it and
+        // prevent access without a live recovery session.
+        if (_event === 'PASSWORD_RECOVERY') {
+          set({ isPasswordRecovery: true });
+        }
+
         if (newUser) {
           get().loadProfile(newUser.id);
         } else {
@@ -162,6 +175,60 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       console.warn('[Auth] Failed to load profile:', errorMessage(err));
     }
+  },
+
+  // ─── Password reset ──────────────────────────────────────────────────────
+
+  resetPasswordForEmail: async (email) => {
+    set({ loading: true, error: null });
+    try {
+      // On native Android/iOS, the recovery link must use the custom scheme so
+      // the OS opens the app. expo-linking then passes the URL to the app and
+      // we extract the token fragment manually (see app/(auth)/reset-password.tsx).
+      //
+      // On web, Supabase appends the token hash to the site URL. The supabase
+      // client has detectSessionInUrl: true which handles extraction automatically.
+      //
+      // Both redirect targets must be registered in Supabase Dashboard →
+      // Authentication → URL Configuration → Redirect URLs before launch.
+      const { Platform } = await import('react-native');
+      const redirectTo = Platform.OS === 'web'
+        ? `${process.env.EXPO_PUBLIC_SITE_URL ?? 'http://localhost:8081'}/reset-password`
+        : 'roastmeai://reset-password';
+
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo,
+      });
+      if (error) throw error;
+      return { error: null };
+    } catch (err) {
+      const msg = errorMessage(err);
+      set({ error: msg });
+      return { error: msg };
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  updatePassword: async (newPassword) => {
+    set({ loading: true, error: null });
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      // Clear the recovery flag — session is now a normal authenticated session.
+      set({ isPasswordRecovery: false });
+      return { error: null };
+    } catch (err) {
+      const msg = errorMessage(err);
+      set({ error: msg });
+      return { error: msg };
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  clearPasswordRecovery: () => {
+    set({ isPasswordRecovery: false });
   },
 }));
 

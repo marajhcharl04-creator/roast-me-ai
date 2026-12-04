@@ -10,7 +10,7 @@ import { useSubscription } from '@/hooks/useSubscription';
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const { initialized, session, isGuest, initialize } = useAuth();
+  const { initialized, session, isGuest, isPasswordRecovery, initialize } = useAuth();
   const { checkStatus } = useSubscription();
   const router = useRouter();
   const segments = useSegments();
@@ -25,6 +25,17 @@ export default function RootLayout() {
     if (!initialized) return;
 
     const inAuthGroup = segments[0] === '(auth)';
+    const onResetPassword = segments[0] === '(auth)' && (segments as string[])[1] === 'reset-password';
+
+    // If a PASSWORD_RECOVERY event fired, the user must be on the
+    // reset-password screen. Route there regardless of current location.
+    if (isPasswordRecovery) {
+      if (!onResetPassword) {
+        router.replace('/(auth)/reset-password');
+      }
+      SplashScreen.hideAsync();
+      return;
+    }
 
     if (session) {
       // Load subscription data
@@ -44,7 +55,7 @@ export default function RootLayout() {
     }
 
     SplashScreen.hideAsync();
-  }, [initialized, session, isGuest]);
+  }, [initialized, session, isGuest, isPasswordRecovery]);
 
   return (
     <SafeAreaProvider>
@@ -59,6 +70,14 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="(auth)/forgot-password"
+          options={{ headerShown: true, title: 'Forgot Password', headerBackTitle: 'Sign In' }}
+        />
+        <Stack.Screen
+          name="(auth)/reset-password"
+          options={{ headerShown: false }}
+        />
         <Stack.Screen
           name="roast-card"
           options={{ headerShown: true, title: 'Roast Card', headerBackTitle: 'Back' }}
