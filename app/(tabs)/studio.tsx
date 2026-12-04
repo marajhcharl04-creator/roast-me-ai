@@ -167,12 +167,33 @@ export default function StudioScreen() {
 
     const result = await generateRoast(params);
     if (result.error) {
+      // Generation failed — the image was already uploaded to storage.
+      // Remove it now so it does not become an orphan.
+      // This covers: insufficient credits, Edge Function errors, timeouts,
+      // safety filter rejections, and any other error path.
+      if (imagePath) {
+        supabase.storage
+          .from('roast-images')
+          .remove([imagePath])
+          .then(({ error: storageErr }) => {
+            if (storageErr) {
+              console.warn(
+                '[Studio] Failed to clean up uploaded image after generation error.',
+                { imagePath, error: storageErr.message }
+              );
+            }
+          });
+        // Clear imagePath so the UI does not leave the stale preview
+        imagePath = null;
+      }
+
       if (result.error.includes('credits')) {
         router.push('/paywall');
       } else {
         setError(result.error);
       }
     } else {
+      // Generation succeeded — retain the uploaded image.
       setGeneratedRoasts(result.roasts ?? []);
       setCurrentRoastId(result.roast_id ?? null);
     }

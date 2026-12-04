@@ -102,10 +102,38 @@ export const useRoastStore = create<RoastState>((set, get) => ({
   },
 
   deleteRoast: async (roastId) => {
+    // Read image_path from local store before the DB row is gone.
+    // The path is in the format '<user_id>/<timestamp>.<ext>' — we only
+    // delete it if it was created by the authenticated user (enforced by the
+    // roast_images_delete_own RLS policy on the bucket; we do not validate
+    // it here because the value comes from our own Supabase DB, not user input).
+    const roast = get().roasts.find((r) => r.id === roastId);
+    const imagePath = roast?.image_path ?? null;
+
     try {
-      const { error } = await supabase.from('roasts').delete().eq('id', roastId);
-      if (error) throw error;
+      // 1. Delete the database record first.
+      const { error: dbErr } = await supabase.from('roasts').delete().eq('id', roastId);
+      if (dbErr) throw dbErr;
+
+      // 2. Update local state immediately — the DB delete succeeded.
       set({ roasts: get().roasts.filter((r) => r.id !== roastId) });
+
+      // 3. If the roast had a photo, remove the storage object.
+      //    A missing/already-deleted object is not an error (the DB row is gone).
+      //    Storage failures are logged as warnings — the user's roast is already
+      //    deleted from their history; a residual storage object does not block them.
+      if (imagePath) {
+        const { error: storageErr } = await supabase.storage
+          .from('roast-images')
+          .remove([imagePath]);
+        if (storageErr) {
+          // Not an error from the user's perspective — log for diagnostics only.
+          console.warn(
+            '[Roast] Storage object could not be removed after roast deletion.',
+            { imagePath, error: storageErr.message }
+          );
+        }
+      }
     } catch (err) {
       Alert.alert('Error', 'Could not delete roast.');
       console.warn('[Roast] delete failed:', msg(err));
