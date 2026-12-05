@@ -128,16 +128,41 @@ export default function StudioScreen() {
       return;
     }
 
-    // For photo mode: upload the image to private storage first, then send
-    // the storage path to the Edge Function (keeps the request body small —
-    // the Edge Function downloads the image server-side via service role).
+    // For photo mode:
+    // 1. Reserve an upload slot (quota check server-side) — before upload.
+    // 2. Build path: <user_id>/<reservation_id>/<filename>
+    // 3. Upload to that path (storage policy verifies the reservation).
+    // 4. After successful generation, confirm the slot (increments the
+    //    persistent monthly counter via confirm_upload_slot).
     let imagePath: string | null = null;
+    let reservationId: string | null = null;
     if (mode === 'photo' && imageUri && user) {
       setUploading(true);
       try {
+        // Step 1 — Reserve a slot atomically.
+        // The RPC generates the reservation UUID internally and returns
+        // both the UUID and the full path to upload to.
+        // The path format is: <user_id>/<reservation_id>/<filename>
         const fileExt = imageUri.split('.').pop()?.toLowerCase() ?? 'jpg';
-        imagePath = `${user.id}/${Date.now()}.${fileExt}`;
+        const fileName = `${Date.now()}.${fileExt}`;
 
+        const { data: slotData, error: slotErr } = await supabase.rpc(
+          'request_upload_slot',
+          { p_filename: fileName }
+        );
+        if (slotErr) {
+          const isQuota = slotErr.message?.includes('quota');
+          throw new Error(
+            isQuota
+              ? 'Monthly upload limit reached. Wait until next month or upgrade to Pro.'
+              : `Upload quota check failed: ${slotErr.message}`
+          );
+        }
+        const slot = slotData as { reservation_id: string; path: string };
+        reservationId = slot.reservation_id;
+        imagePath = slot.path;
+
+        // Step 2 — Upload using the path returned by the RPC.
         const { error: uploadErr } = await supabase.storage
           .from('roast-images')
           .upload(imagePath, {
@@ -149,7 +174,9 @@ export default function StudioScreen() {
         setUploading(false);
         setError(
           err instanceof Error
-            ? `Image upload failed: ${err.message}`
+            ? err.message.startsWith('Monthly') || err.message.startsWith('Upload quota')
+              ? err.message
+              : `Image upload failed: ${err.message}`
             : 'Image upload failed. Please try again.'
         );
         return;
@@ -193,7 +220,16 @@ export default function StudioScreen() {
         setError(result.error);
       }
     } else {
-      // Generation succeeded — retain the uploaded image.
+      // Generation succeeded — confirm the upload slot so the persistent
+      // monthly counter is incremented.
+      if (reservationId) {
+        supabase.rpc('confirm_upload_slot', { p_reservation_id: reservationId })
+          .then(({ error: confirmErr }) => {
+            if (confirmErr) {
+              console.warn('[Studio] confirm_upload_slot failed:', confirmErr.message);
+            }
+          });
+      }
       setGeneratedRoasts(result.roasts ?? []);
       setCurrentRoastId(result.roast_id ?? null);
     }
