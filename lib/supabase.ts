@@ -5,10 +5,14 @@ import * as SecureStore from 'expo-secure-store';
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL as string;
 const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY as string;
 
-if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn(
-    '[Supabase] EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_ANON_KEY is not set. ' +
-      'Copy .env.example to .env.local and fill in your Supabase credentials.'
+if (!supabaseUrl || supabaseUrl === 'https://your-project.supabase.co' ||
+    !supabaseAnonKey || supabaseAnonKey === 'your-anon-key') {
+  const missing: string[] = [];
+  if (!supabaseUrl || supabaseUrl === 'https://your-project.supabase.co') missing.push('EXPO_PUBLIC_SUPABASE_URL');
+  if (!supabaseAnonKey || supabaseAnonKey === 'your-anon-key') missing.push('EXPO_PUBLIC_SUPABASE_ANON_KEY');
+  throw new Error(
+    `[Roast Me AI] Required environment variable(s) not set: ${missing.join(', ')}. ` +
+    'Copy .env.example to .env.local and fill in your Supabase project credentials.'
   );
 }
 
@@ -49,8 +53,8 @@ const WebStorageAdapter = {
 };
 
 export const supabase = createClient(
-  supabaseUrl ?? 'https://placeholder.supabase.co',
-  supabaseAnonKey ?? 'placeholder',
+  supabaseUrl,
+  supabaseAnonKey,
   {
     auth: {
       storage: Platform.OS === 'web' ? WebStorageAdapter : ExpoSecureStoreAdapter,
@@ -58,5 +62,12 @@ export const supabase = createClient(
       persistSession: true,
       detectSessionInUrl: Platform.OS === 'web',
     },
+    // During Expo static web export the Supabase client is instantiated in
+    // Node.js (SSR renderer). Node < 22 has no native WebSocket; we provide
+    // the 'ws' package so realtime-js does not throw at module load time.
+    // On native and browser runtimes this option is ignored.
+    ...(typeof window === 'undefined' && typeof globalThis.WebSocket === 'undefined'
+      ? { realtime: { transport: require('ws') } }
+      : {}),
   }
 );

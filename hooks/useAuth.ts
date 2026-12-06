@@ -62,8 +62,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         await get().loadProfile(user.id);
       }
 
-      // Listen for auth changes
-      supabase.auth.onAuthStateChange((_event, newSession) => {
+      // Listen for auth changes — store the unsubscribe so we can call it
+      // if initialize() is ever called again (dev fast-refresh, test remounts).
+      const { data: { subscription: authSub } } = supabase.auth.onAuthStateChange((_event, newSession) => {
         const newUser: User | null = newSession?.user
           ? {
               id: newSession.user.id,
@@ -86,6 +87,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           set({ profile: null });
         }
       });
+      // Store for cleanup
+      (get() as AuthState & { _authSub?: { unsubscribe: () => void } })._authSub?.unsubscribe?.();
+      (get() as AuthState & { _authSub?: typeof authSub })._authSub = authSub;
     } catch (err) {
       set({ error: errorMessage(err) });
     } finally {
@@ -171,7 +175,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         .eq('id', id)
         .single();
       if (error) throw error;
-      set({ profile: data as Profile });
+      const profile = data as Profile;
+      set({ profile });
+
+      // P1-B: sign out banned users immediately on profile load.
+      // The Edge Function already blocks banned users server-side; this
+      // client-side check ensures they cannot browse the app via an
+      // existing session.
+      if (profile?.is_banned) {
+        console.warn('[Auth] Account is banned — signing out.');
+        await get().signOut();
+      }
     } catch (err) {
       console.warn('[Auth] Failed to load profile:', errorMessage(err));
     }
@@ -189,8 +203,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // On web, Supabase appends the token hash to the site URL. The supabase
       // client has detectSessionInUrl: true which handles extraction automatically.
       //
-      // Both redirect targets must be registered in Supabase Dashboard →
-      // Authentication → URL Configuration → Redirect URLs before launch.
+      // EXPO_PUBLIC_SITE_URL must be set to your production domain in the
+      // deployment environment (EAS secrets / Vercel env vars) so that
+      // password-reset email links redirect to the correct host.
+      // Falls back to localhost for local development only.
       const { Platform } = await import('react-native');
       const redirectTo = Platform.OS === 'web'
         ? `${process.env.EXPO_PUBLIC_SITE_URL ?? 'http://localhost:8081'}/reset-password`

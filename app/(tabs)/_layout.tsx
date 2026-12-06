@@ -43,9 +43,9 @@ export default function TabsLayout() {
   );
 }
 
-import { Text } from 'react-native';
+import { Text, type ColorValue } from 'react-native';
 
-function TabEmoji({ emoji, color }: { emoji: string; color: string }) {
+function TabEmoji({ emoji, color }: { emoji: string; color: ColorValue }) {
   // Emoji glyphs cannot be tinted; apply opacity for inactive state
   return (
     <Text style={{ fontSize: 22, opacity: color === '#9CA3AF' ? 0.5 : 1 }}>{emoji}</Text>

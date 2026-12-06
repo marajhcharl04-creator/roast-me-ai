@@ -7,6 +7,10 @@ import {
   TouchableOpacity,
   Alert,
   ActivityIndicator,
+  TextInput,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -14,14 +18,23 @@ import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
 import { useRoast } from '@/hooks/useRoast';
 import { supabase } from '@/lib/supabase';
-
 export default function ProfileScreen() {
-  const { user, profile, signOut, loading: authLoading } = useAuth();
+  const { user, profile, signOut, loading: authLoading, loadProfile } = useAuth();
   const { isPro, credits, subscription, downgradeToFree } = useSubscription();
-  const { roasts } = useRoast();
+  const { roasts, loadHistory } = useRoast();
   const [loggingOut, setLoggingOut] = useState(false);
   const [battlesWon, setBattlesWon] = useState(0);
+  // Edit profile modal state
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [savingProfile, setSavingProfile] = useState(false);
   const router = useRouter();
+
+  // Load history so roasts.length is accurate even when navigating
+  // directly to Profile without visiting Home or History first (C4).
+  useEffect(() => {
+    if (user) loadHistory(user.id);
+  }, [user?.id]);
 
   // Real battles-won count from completed battles where this user is the winner
   useEffect(() => {
@@ -42,8 +55,39 @@ export default function ProfileScreen() {
     })();
   }, [user?.id]);
 
-  if (!user) {
-    return (
+  const handleEditProfile = () => {
+    setEditDisplayName(profile?.display_name ?? profile?.username ?? '');
+    setEditModalVisible(true);
+  };
+
+  const handleSaveProfile = async () => {
+    const trimmed = editDisplayName.trim();
+    if (!trimmed || trimmed.length < 1) {
+      Alert.alert('Invalid Name', 'Display name cannot be empty.');
+      return;
+    }
+    if (trimmed.length > 50) {
+      Alert.alert('Too Long', 'Display name must be 50 characters or fewer.');
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ display_name: trimmed })
+        .eq('id', user!.id);
+      if (error) throw error;
+      setEditModalVisible(false);
+      await loadProfile(user!.id);
+      Alert.alert('Saved', 'Your display name has been updated.');
+    } catch (err) {
+      Alert.alert('Error', err instanceof Error ? err.message : 'Could not save profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  if (!user) {    return (
       <SafeAreaView style={styles.safe} edges={['top']}>
         <View style={styles.guestWrap}>
           <Text style={styles.guestEmoji}>👤</Text>
@@ -186,9 +230,7 @@ export default function ProfileScreen() {
           <MenuButton
             emoji="✏️"
             label="Edit Profile"
-            onPress={() =>
-              Alert.alert('Coming Soon', 'Profile editing will be available in the next update.')
-            }
+            onPress={handleEditProfile}
           />
           <MenuButton
             emoji="💎"
@@ -252,6 +294,51 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      {/* ─── Edit Profile Modal ─────────────────────────────────────────────── */}
+      <Modal
+        visible={editModalVisible}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setEditModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.modalSheet}>
+            <Text style={styles.modalTitle}>Edit Profile</Text>
+            <Text style={styles.modalLabel}>Display Name</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editDisplayName}
+              onChangeText={setEditDisplayName}
+              placeholder="Your display name"
+              placeholderTextColor="#9CA3AF"
+              maxLength={50}
+              autoFocus
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalCancelBtn}
+                onPress={() => setEditModalVisible(false)}
+                disabled={savingProfile}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalSaveBtn, savingProfile && styles.btnDisabled]}
+                onPress={handleSaveProfile}
+                disabled={savingProfile}
+              >
+                {savingProfile
+                  ? <ActivityIndicator color="#fff" size="small" />
+                  : <Text style={styles.modalSaveText}>Save</Text>}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -375,4 +462,47 @@ const styles = StyleSheet.create({
     borderColor: '#FF4444',
   },
   deleteBtnText: { color: '#FF4444', fontWeight: '700', fontSize: 14 },
+  // Edit profile modal
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  modalSheet: {
+    backgroundColor: '#1A1A1A',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 24,
+    paddingBottom: 40,
+    gap: 12,
+  },
+  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginBottom: 4 },
+  modalLabel: { color: '#9CA3AF', fontSize: 13, fontWeight: '600' },
+  modalInput: {
+    backgroundColor: '#0F0F0F',
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    color: '#FFFFFF',
+    fontSize: 15,
+    borderWidth: 1,
+    borderColor: '#3D3D3D',
+  },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  modalCancelBtn: {
+    flex: 1,
+    backgroundColor: '#2D2D2D',
+    borderRadius: 10,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  modalCancelText: { color: '#9CA3AF', fontWeight: '600', fontSize: 15 },
+  modalSaveBtn: {
+    flex: 1,
+    backgroundColor: '#FF6B2B',
+    borderRadius: 10,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  modalSaveText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
 });

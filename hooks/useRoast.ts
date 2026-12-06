@@ -11,7 +11,7 @@ interface RoastState {
   error: string | null;
   generating: boolean;
 
-  generateRoast: (params: RoastGenerateRequest) => Promise<{ error: string | null; roasts?: string[]; roast_id?: string }>;
+  generateRoast: (params: RoastGenerateRequest) => Promise<{ error: string | null; roasts?: string[]; roast_id?: string; code?: string }>;
   loadHistory: (userId: string) => Promise<void>;
   selectRoast: (roastId: string, selected: string) => Promise<void>;
   deleteRoast: (roastId: string) => Promise<void>;
@@ -49,11 +49,24 @@ export const useRoastStore = create<RoastState>((set, get) => ({
         body: JSON.stringify(params),
       });
 
+      // P5-4: parse body before checking status so we can inspect the code field
+      const body: {
+        roasts?: string[];
+        roast_id?: string;
+        error?: string;
+        code?: string;
+        required?: number;
+        balance?: number;
+      } = await response.json().catch(() => ({}));
+
       if (response.status === 402) {
-        throw new Error('Not enough credits. Upgrade to Pro or wait for your credits to reset.');
+        // Structured insufficient-credits response from the Edge Function
+        return {
+          error: body.error ?? 'Not enough credits.',
+          code: 'insufficient_credits',
+        };
       }
 
-      const body: { roasts?: string[]; roast_id?: string; error?: string } = await response.json();
       if (!response.ok) {
         throw new Error(body.error ?? `Roast generation failed (${response.status})`);
       }

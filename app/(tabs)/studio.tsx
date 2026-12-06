@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
@@ -27,7 +28,7 @@ type UploadMode = 'photo' | 'text';
 
 export default function StudioScreen() {
   const { user } = useAuth();
-  const { isPro, credits, canAfford } = useSubscription();
+  const { isPro, credits, canAfford, refreshCredits } = useSubscription();
   const { generateRoast, selectRoast, roasts, generating } = useRoast();
   const router = useRouter();
 
@@ -81,17 +82,32 @@ export default function StudioScreen() {
       setError(`Image too large. Maximum size is 5MB. Your image is ${(asset.fileSize / 1024 / 1024).toFixed(1)}MB.`);
       return;
     }
-    const ext = asset.uri.split('.').pop()?.toLowerCase() ?? '';
-    const mimeMap: Record<string, string> = {
-      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
-      webp: 'image/webp', heic: 'image/heic',
-    };
-    const mime = mimeMap[ext];
-    if (!mime || !ALLOWED_IMAGE_TYPES.includes(mime)) {
-      setError('Unsupported image format. Please use JPEG, PNG, WebP, or HEIC.');
-      return;
+
+    // P2-3: Normalise the image to JPEG via expo-image-manipulator.
+    // This handles Android camera URIs that have no file extension and
+    // content:// URIs where the extension cannot be inferred. The result
+    // always has a known MIME type (image/jpeg) and a .jpg URI.
+    try {
+      const result = await ImageManipulator.manipulateAsync(
+        asset.uri,
+        [], // no transforms — just normalise format
+        { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG }
+      );
+      setImageUri(result.uri);
+    } catch {
+      // Fall back to original URI if manipulation fails (unlikely)
+      const ext = asset.uri.split('.').pop()?.toLowerCase() ?? '';
+      const mimeMap: Record<string, string> = {
+        jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
+        webp: 'image/webp', heic: 'image/heic',
+      };
+      const mime = mimeMap[ext];
+      if (!mime || !ALLOWED_IMAGE_TYPES.includes(mime)) {
+        setError('Unsupported image format. Please use JPEG, PNG, WebP, or HEIC.');
+        return;
+      }
+      setImageUri(asset.uri);
     }
-    setImageUri(asset.uri);
   };
 
   const handleGenerate = async () => {
@@ -143,8 +159,8 @@ export default function StudioScreen() {
         // The RPC generates the reservation UUID internally and returns
         // both the UUID and the full path to upload to.
         // The path format is: <user_id>/<reservation_id>/<filename>
-        const fileExt = imageUri.split('.').pop()?.toLowerCase() ?? 'jpg';
-        const fileName = `${Date.now()}.${fileExt}`;
+        // The normalised image is always JPEG thanks to ImageManipulator.
+        const fileName = `${Date.now()}.jpg`;
 
         const { data: slotData, error: slotErr } = await supabase.rpc(
           'request_upload_slot',
@@ -163,11 +179,12 @@ export default function StudioScreen() {
         imagePath = slot.path;
 
         // Step 2 — Upload using the path returned by the RPC.
+        // The normalised URI from ImageManipulator is always JPEG.
         const { error: uploadErr } = await supabase.storage
           .from('roast-images')
           .upload(imagePath, {
             uri: imageUri,
-            contentType: `image/${fileExt === 'jpg' ? 'jpeg' : fileExt}`,
+            contentType: 'image/jpeg',
           } as never, { upsert: false });
         if (uploadErr) throw uploadErr;
       } catch (err) {
@@ -196,8 +213,6 @@ export default function StudioScreen() {
     if (result.error) {
       // Generation failed — the image was already uploaded to storage.
       // Remove it now so it does not become an orphan.
-      // This covers: insufficient credits, Edge Function errors, timeouts,
-      // safety filter rejections, and any other error path.
       if (imagePath) {
         supabase.storage
           .from('roast-images')
@@ -210,12 +225,17 @@ export default function StudioScreen() {
               );
             }
           });
-        // Clear imagePath so the UI does not leave the stale preview
         imagePath = null;
       }
 
-      if (result.error.includes('credits')) {
-        router.push('/paywall');
+      // P5-4: route on the structured code, not string-matching.
+      // 'insufficient_credits' → paywall for free users, credit info for Pro.
+      if (result.code === 'insufficient_credits') {
+        if (!isPro) {
+          router.push('/paywall');
+        } else {
+          setError('Not enough credits. Your Pro credits will reset on the 1st of next month.');
+        }
       } else {
         setError(result.error);
       }
@@ -230,6 +250,9 @@ export default function StudioScreen() {
             }
           });
       }
+      // P2-2: Refresh credit badge immediately so the displayed balance
+      // reflects the server deduction without requiring a tab switch.
+      if (user) refreshCredits(user.id);
       setGeneratedRoasts(result.roasts ?? []);
       setCurrentRoastId(result.roast_id ?? null);
     }

@@ -1,6 +1,7 @@
 export default {
   name: 'Roast Me AI',
-  slug: 'roast-me-ai',
+  slug: 'roastme-ai',
+  owner: 'kyle0404s-team',
   version: '1.0.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
@@ -53,7 +54,7 @@ export default {
     supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL,
     supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
     eas: {
-      projectId: 'REPLACE_WITH_EAS_PROJECT_ID',
+      projectId: '19c157f1-1a2f-44ac-b526-e85d87279fef',
     },
   },
 };

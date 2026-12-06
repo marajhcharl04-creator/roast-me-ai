@@ -46,9 +46,10 @@ export default function HomeScreen() {
 
   const recentRoasts = roasts.slice(0, 3);
 
-  // Today's roast count (display only)
-  const todayStr = new Date().toDateString();
-  const usedToday = roasts.filter((r) => new Date(r.created_at).toDateString() === todayStr).length;
+  // Today's roast count using UTC day boundary (consistent with server credit semantics).
+  const todayUTCStart = new Date();
+  todayUTCStart.setUTCHours(0, 0, 0, 0);
+  const usedToday = roasts.filter((r) => new Date(r.created_at) >= todayUTCStart).length;
 
   const renderPersonality = ({ item }: { item: (typeof ROAST_PERSONALITIES)[number] }) => (
     <TouchableOpacity

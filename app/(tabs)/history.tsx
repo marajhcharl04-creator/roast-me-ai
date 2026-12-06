@@ -13,14 +13,16 @@ export default function HistoryScreen() {
   const { roasts, loading, error, loadHistory } = useRoast();
   const [refreshing, setRefreshing] = useState(false);
   // image_path → signed URL (private bucket, so we must sign)
-  const [signedUrls, setSignedUrls] = useState<Record<string, string>>({});
+  // null value = previously attempted and failed — do not retry
+  const [signedUrls, setSignedUrls] = useState<Record<string, string | null>>({});
   const router = useRouter();
 
-  // Generate signed URLs (1 hour validity) for all roasts with images
+  // Generate signed URLs (1 hour validity) for all roasts with images.
+  // Failures are recorded as null so they are not retried on every render.
   const loadSignedUrls = useCallback(async (items: Roast[]) => {
     const paths = items
       .map((r) => r.image_path)
-      .filter((p): p is string => Boolean(p) && !signedUrls[p as string]);
+      .filter((p): p is string => typeof p === 'string' && p.length > 0 && !(p in signedUrls));
     if (paths.length === 0) return;
 
     const results = await Promise.all(
@@ -28,26 +30,27 @@ export default function HistoryScreen() {
         const { data, error } = await supabase.storage
           .from('roast-images')
           .createSignedUrl(p, 3600);
-        return { path: p, url: error ? null : data?.signedUrl ?? null };
+        return { path: p, url: error ? null : (data?.signedUrl ?? null) };
       })
     );
-    const newUrls: Record<string, string> = {};
-    results.forEach(({ path, url }) => {
-      if (url) newUrls[path] = url;
+    setSignedUrls((prev) => {
+      const next = { ...prev };
+      results.forEach(({ path, url }) => { next[path] = url; });
+      return next;
     });
-    if (Object.keys(newUrls).length > 0) {
-      setSignedUrls((prev) => ({ ...prev, ...newUrls }));
-    }
-  }, [signedUrls]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // intentionally no dep on signedUrls — we check it inside the callback
 
   useEffect(() => {
     if (user) loadHistory(user.id);
   }, [user?.id]);
 
-  // Generate signed URLs whenever roasts change
+  // Generate signed URLs whenever the roasts list changes.
+  // loadSignedUrls is stable (no deps) so this effect only re-runs on
+  // new roasts — not on every URL state update (P5-2).
   useEffect(() => {
     if (roasts.length > 0) loadSignedUrls(roasts);
-  }, [roasts, loadSignedUrls]);
+  }, [roasts]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
