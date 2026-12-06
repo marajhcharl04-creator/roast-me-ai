@@ -15,6 +15,7 @@ interface AuthState {
   initialize: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signUp: (email: string, password: string, username: string) => Promise<{ error: string | null; needsLogin?: boolean }>;
+  signInWithGoogle: () => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   continueAsGuest: () => void;
   exitGuest: () => void;
@@ -148,8 +149,112 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
-  signOut: async () => {
-    set({ loading: true });
+  // ─── Google Sign-In ──────────────────────────────────────────────────────
+  // Architecture:
+  //   Web:     Supabase signInWithOAuth → browser redirect → PKCE callback
+  //   Android: @react-native-google-signin/google-signin → ID token →
+  //            Supabase signInWithIdToken (no browser needed, native sheet)
+  //
+  // The Web Client ID is a PUBLIC value (goes in EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID).
+  // It is used by both platforms:
+  //   - Web:     as the OAuth client
+  //   - Android: as the serverClientId so Google issues an ID token
+  //
+  // The Google Client Secret NEVER leaves Supabase's server configuration.
+  //
+  // CONFIGURATION REQUIRED:
+  //   Before this works you must:
+  //   1. Create a Google Cloud project for Roast Me AI (separate from Berean).
+  //   2. Create a Web OAuth client ID → paste into Supabase Auth → Google provider.
+  //   3. Create an Android OAuth client ID with the app's SHA-1 fingerprint.
+  //   4. Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID in .env.local and EAS environment.
+  //   5. Enable Google provider in Supabase Dashboard.
+  //   See GOOGLE_AUTH_SETUP.md for step-by-step instructions.
+  signInWithGoogle: async () => {
+    set({ loading: true, error: null });
+    try {
+      const { Platform } = await import('react-native');
+      const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+
+      if (!webClientId) {
+        throw new Error(
+          'Google Sign-In is not configured. Set EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID.'
+        );
+      }
+
+      if (Platform.OS === 'web') {
+        // ── Web: browser-based OAuth with PKCE ──────────────────────────────
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: `${process.env.EXPO_PUBLIC_SITE_URL ?? window.location.origin}/auth/callback`,
+            queryParams: { access_type: 'offline', prompt: 'consent' },
+          },
+        });
+        if (error) throw error;
+        // Browser will redirect — control does not return here on success
+        return { error: null };
+      } else {
+        // ── Native Android: Google Sign-In SDK → ID token → Supabase ────────
+        const { GoogleSignin } = await import(
+          '@react-native-google-signin/google-signin'
+        );
+
+        GoogleSignin.configure({
+          // serverClientId is the Web Client ID — Google requires this to
+          // issue an ID token that Supabase (the server) can verify.
+          webClientId,
+          // offlineAccess: false — we only need authentication, not API access
+          offlineAccess: false,
+        });
+
+        // Check Play Services availability before trying to sign in
+        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+
+        // Sign out of any stale Google session first (ensures fresh consent)
+        await GoogleSignin.signOut();
+
+        const userInfo = await GoogleSignin.signIn();
+
+        // Extract ID token — required for signInWithIdToken
+        // v13+ userInfo shape: { data: { idToken, user: {...} } }
+        const idToken = userInfo?.data?.idToken ?? (userInfo as any)?.idToken;
+        if (!idToken) {
+          throw new Error('Google Sign-In did not return an ID token.');
+        }
+
+        const { error } = await supabase.auth.signInWithIdToken({
+          provider: 'google',
+          token: idToken,
+          // nonce is NOT set here because we are not generating one on the
+          // native side — Supabase's Google provider handles nonce validation
+          // server-side. If you enable "Skip nonce check" in Supabase Dashboard
+          // this is not needed; leave it unset for the standard flow.
+        });
+        if (error) throw error;
+
+        // onAuthStateChange will fire and loadProfile will be called
+        return { error: null };
+      }
+    } catch (err: unknown) {
+      // Cancelled by user — not an error worth showing
+      const isCancel =
+        (err as any)?.code === 'SIGN_IN_CANCELLED' ||
+        (err as any)?.code === 'IN_PROGRESS' ||
+        (err as any)?.message?.toLowerCase().includes('cancel');
+      if (isCancel) {
+        set({ loading: false });
+        return { error: null };
+      }
+      const msg = errorMessage(err);
+      set({ error: msg });
+      return { error: msg };
+    } finally {
+      set({ loading: false });
+    }
+  },
+
+  signOut: async () => {    set({ loading: true });
     try {
       await supabase.auth.signOut();
     } finally {

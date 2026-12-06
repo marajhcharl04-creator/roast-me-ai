@@ -13,6 +13,7 @@ import {
 import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function RegisterScreen() {
   const [email, setEmail] = useState('');
@@ -23,9 +24,24 @@ export default function RegisterScreen() {
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
-  const { signUp, loading } = useAuth();
+  const { signUp, signInWithGoogle, loading } = useAuth();
   const router = useRouter();
+
+  const isAnyLoading = loading || googleLoading;
+
+  const handleGoogleSignIn = async () => {
+    setLocalError(null);
+    setGoogleLoading(true);
+    try {
+      const { error } = await signInWithGoogle();
+      if (error) setLocalError(error);
+      // Success: onAuthStateChange → _layout.tsx navigates to (tabs)
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const validate = (): string | null => {
     if (!email.trim()) return 'Email is required.';
@@ -62,9 +78,7 @@ export default function RegisterScreen() {
     } else {
       router.replace('/(tabs)');
     }
-  };
-
-  if (success) {
+  };  if (success) {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.successContainer}>
@@ -99,6 +113,19 @@ export default function RegisterScreen() {
           </View>
 
           <View style={styles.form}>
+            {/* Google Sign-In — fastest registration path */}
+            <GoogleSignInButton
+              onPress={handleGoogleSignIn}
+              loading={googleLoading}
+              disabled={isAnyLoading && !googleLoading}
+            />
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>or register with email</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
             <Text style={styles.label}>Email</Text>
             <TextInput
               style={styles.input}
@@ -183,13 +210,13 @@ export default function RegisterScreen() {
             )}
 
             <TouchableOpacity
-              style={[styles.btn, styles.btnPrimary, loading && styles.btnDisabled]}
+              style={[styles.btn, styles.btnPrimary, isAnyLoading && styles.btnDisabled]}
               onPress={handleSignUp}
-              disabled={loading}
+              disabled={isAnyLoading}
               accessibilityRole="button"
               accessibilityLabel="Create account"
             >
-              {loading ? (
+              {loading && !googleLoading ? (
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.btnPrimaryText}>Create Account</Text>
@@ -245,6 +272,9 @@ const styles = StyleSheet.create({
   checkboxChecked: { borderColor: '#FF6B2B', backgroundColor: '#FF6B2B' },
   checkmark: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   checkLabel: { flex: 1, color: '#9CA3AF', fontSize: 14, lineHeight: 20 },
+  dividerRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 20, gap: 10 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: '#2D2D2D' },
+  dividerText: { color: '#6B7280', fontSize: 12 },
   errorBox: {
     marginTop: 12,
     backgroundColor: '#3A1515',

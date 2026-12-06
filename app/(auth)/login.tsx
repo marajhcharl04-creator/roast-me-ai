@@ -13,12 +13,14 @@ import {
 import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
+import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
-  const { signIn, continueAsGuest, loading } = useAuth();
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const { signIn, signInWithGoogle, continueAsGuest, loading } = useAuth();
   const router = useRouter();
 
   const handleSignIn = async () => {
@@ -35,12 +37,27 @@ export default function LoginScreen() {
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    setLocalError(null);
+    setGoogleLoading(true);
+    try {
+      const { error } = await signInWithGoogle();
+      if (error) {
+        setLocalError(error);
+      }
+      // On success: web redirects away; native triggers onAuthStateChange →
+      // _layout.tsx routes to (tabs) automatically.
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
   const handleGuest = () => {
-    // Guest mode: set the flag first so the root layout guard permits
-    // navigation into (tabs) without a session.
     continueAsGuest();
     router.replace('/(tabs)');
   };
+
+  const isAnyLoading = loading || googleLoading;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -86,20 +103,20 @@ export default function LoginScreen() {
               autoComplete="password"
             />
 
-            {(localError) && (
+            {localError && (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{localError}</Text>
               </View>
             )}
 
             <TouchableOpacity
-              style={[styles.btn, styles.btnPrimary, loading && styles.btnDisabled]}
+              style={[styles.btn, styles.btnPrimary, isAnyLoading && styles.btnDisabled]}
               onPress={handleSignIn}
-              disabled={loading}
+              disabled={isAnyLoading}
               accessibilityRole="button"
               accessibilityLabel="Sign in"
             >
-              {loading ? (
+              {loading && !googleLoading ? (
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.btnPrimaryText}>Sign In</Text>
@@ -115,9 +132,24 @@ export default function LoginScreen() {
               <Text style={styles.forgotText}>Forgot password?</Text>
             </TouchableOpacity>
 
+            {/* Divider */}
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>or</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            {/* Google Sign-In */}
+            <GoogleSignInButton
+              onPress={handleGoogleSignIn}
+              loading={googleLoading}
+              disabled={isAnyLoading && !googleLoading}
+            />
+
             <TouchableOpacity
-              style={[styles.btn, styles.btnGuest]}
+              style={[styles.btn, styles.btnGuest, isAnyLoading && styles.btnDisabled]}
               onPress={handleGuest}
+              disabled={isAnyLoading}
               accessibilityRole="button"
               accessibilityLabel="Continue as guest"
             >
@@ -188,6 +220,9 @@ const styles = StyleSheet.create({
   btnGuestText: { color: '#9CA3AF', fontWeight: '600', fontSize: 15 },
   forgotBtn: { alignItems: 'center', marginTop: 12, paddingVertical: 4 },
   forgotText: { color: '#FF6B2B', fontSize: 14, fontWeight: '600' },
+  dividerRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 20, gap: 10 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: '#2D2D2D' },
+  dividerText: { color: '#6B7280', fontSize: 13 },
   footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 32 },
   footerText: { color: '#9CA3AF', fontSize: 14 },
   footerLink: { color: '#FF6B2B', fontWeight: '700', fontSize: 14 },

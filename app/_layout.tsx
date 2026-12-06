@@ -90,6 +90,11 @@ export default function RootLayout() {
           name="admin/index"
           options={{ headerShown: true, title: 'Admin Dashboard', headerBackTitle: 'Back' }}
         />
+        {/* OAuth callback — web only; handles Google PKCE code exchange */}
+        <Stack.Screen
+          name="auth/callback"
+          options={{ headerShown: false }}
+        />
       </Stack>
     </SafeAreaProvider>
   );
