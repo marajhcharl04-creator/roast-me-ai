@@ -24,27 +24,47 @@ export default function AuthCallbackScreen() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    // On web, the Supabase client with detectSessionInUrl: true will
-    // automatically parse the URL hash/code and emit SIGNED_IN via
-    // onAuthStateChange. The _layout.tsx listener will then route to (tabs).
+    // Supabase can return the session in two ways after OAuth:
     //
-    // However, if the PKCE code is present in the query string (not hash),
-    // we must exchange it explicitly.
-    const url = typeof window !== 'undefined' ? window.location.href : '';
+    // 1. PKCE flow: ?code=... in the query string → we call exchangeCodeForSession
+    // 2. Implicit flow: #access_token=... in the hash → Supabase's detectSessionInUrl
+    //    processes this automatically and fires onAuthStateChange SIGNED_IN
+    //
+    // We handle both here.
+
     const params = typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search)
       : new URLSearchParams('');
     const code = params.get('code');
 
     if (code) {
+      // PKCE — exchange the code explicitly
       supabase.auth.exchangeCodeForSession(code).then(({ error }) => {
         if (error) {
           setError('Authentication failed. Please try again.');
+        } else {
+          router.replace('/(tabs)');
         }
-        // onAuthStateChange → _layout.tsx will route to (tabs) on success
       });
+    } else {
+      // Implicit / hash flow — Supabase processes the hash automatically.
+      // Poll the session briefly; if detectSessionInUrl handled it already
+      // the session will appear within a tick or two.
+      let attempts = 0;
+      const poll = setInterval(async () => {
+        attempts++;
+        const { data } = await supabase.auth.getSession();
+        if (data.session) {
+          clearInterval(poll);
+          router.replace('/(tabs)');
+        } else if (attempts >= 20) {
+          // 10 seconds with no session — something went wrong
+          clearInterval(poll);
+          setError('Sign-in timed out. Please try again.');
+        }
+      }, 500);
+      return () => clearInterval(poll);
     }
-    // If no code, Supabase's detectSessionInUrl handles the hash fragment
   }, []);
 
   if (error) {

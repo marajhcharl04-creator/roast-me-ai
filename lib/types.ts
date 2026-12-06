@@ -39,11 +39,14 @@ export interface Subscription {
 }
 
 // ─── Personalities ────────────────────────────────────────────────────────────
+import type { ImageSourcePropType } from 'react-native';
+
 export interface RoastPersonality {
   id: string;
   name: string;
   description: string;
   emoji: string;
+  image: ImageSourcePropType;
   systemPrompt: string;
 }
 

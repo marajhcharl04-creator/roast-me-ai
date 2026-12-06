@@ -53,7 +53,7 @@ export default function RoastCard({
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `${personality.emoji} ${personality.name} roasted me:\n\n"${roastText}"\n\n— Roast Me AI 🔥`,
+        message: `${personality.name} roasted me:\n\n"${roastText}"\n\n— Roast Me AI 🔥`,
       });
     } catch {
       // User cancelled
@@ -119,9 +119,14 @@ export default function RoastCard({
         {photoUrl && <Image source={{ uri: photoUrl }} style={styles.thumbnail} />}
 
         <View style={styles.header}>
-          <Text style={styles.personality}>
-            {personality.emoji} {personality.name}
-          </Text>
+          <View style={styles.personalityRow}>
+            <Image
+              source={personality.image}
+              style={styles.personalityThumb}
+              resizeMode="cover"
+            />
+            <Text style={styles.personality}>{personality.name}</Text>
+          </View>
           <Text style={styles.timestamp}>
             {new Date(timestamp).toLocaleDateString('en-ZA', {
               month: 'short',
@@ -270,6 +275,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
+  personalityRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  personalityThumb: { width: 32, height: 32, borderRadius: 16 },
   personality: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   timestamp: { color: '#6B7280', fontSize: 12 },
   roastText: { color: '#D1D5DB', fontSize: 15, lineHeight: 22 },

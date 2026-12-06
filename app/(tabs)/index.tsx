@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   RefreshControl,
   FlatList,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -57,7 +58,7 @@ export default function HomeScreen() {
       onPress={() => router.push('/(tabs)/studio')}
       accessibilityLabel={`Use ${item.name}`}
     >
-      <Text style={styles.personalityEmoji}>{item.emoji}</Text>
+      <Image source={item.image} style={styles.personalityPortrait} resizeMode="cover" />
       <Text style={styles.personalityName}>{item.name}</Text>
       <Text style={styles.personalityDesc} numberOfLines={2}>
         {item.description}
@@ -155,7 +156,7 @@ export default function HomeScreen() {
                 onPress={() => router.push({ pathname: '/roast-card', params: { roastId: r.id } })}
               >
                 <View style={styles.recentTop}>
-                  <Text style={styles.recentEmoji}>{p.emoji}</Text>
+                  <Image source={p.image} style={styles.recentPortrait} resizeMode="cover" />
                   <Text style={styles.recentPersonality}>{p.name}</Text>
                   <Text style={styles.recentType}>
                     {r.roast_type === 'photo' ? '📷 Photo' : '✏️ Text'}
@@ -211,14 +212,20 @@ const styles = StyleSheet.create({
     width: 150,
     backgroundColor: '#1A1A1A',
     borderRadius: 14,
-    padding: 16,
+    padding: 12,
     marginRight: 12,
     borderWidth: 1,
     borderColor: '#2D2D2D',
+    alignItems: 'center',
   },
-  personalityEmoji: { fontSize: 32 },
-  personalityName: { color: '#FFFFFF', fontSize: 15, fontWeight: '700', marginTop: 10 },
-  personalityDesc: { color: '#9CA3AF', fontSize: 12, marginTop: 4, lineHeight: 16 },
+  personalityPortrait: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    marginBottom: 8,
+  },
+  personalityName: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', marginTop: 4, textAlign: 'center' },
+  personalityDesc: { color: '#9CA3AF', fontSize: 12, marginTop: 4, lineHeight: 16, textAlign: 'center' },
   recentHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, marginTop: 8 },
   seeAllText: { color: '#FF6B2B', fontSize: 14, fontWeight: '600' },
   recentCard: {
@@ -230,7 +237,7 @@ const styles = StyleSheet.create({
     borderLeftColor: '#FF6B2B',
   },
   recentTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
-  recentEmoji: { fontSize: 18 },
+  recentPortrait: { width: 28, height: 28, borderRadius: 14 },
   recentPersonality: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
   recentType: { color: '#9CA3AF', fontSize: 12 },
   recentText: { color: '#D1D5DB', fontSize: 14, lineHeight: 20 },

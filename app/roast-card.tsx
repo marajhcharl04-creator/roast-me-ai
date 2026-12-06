@@ -11,6 +11,7 @@ import {
   Modal,
   TextInput,
   Alert,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -67,7 +68,7 @@ export default function RoastCardScreen() {
     try {
       const uri = await captureRef(cardRef, { format: 'png', quality: 1 });
       const shareText =
-        `${getPersonality(roast.personality_id).emoji} ${getPersonality(roast.personality_id).name} roasted me:\n\n"${roast.selected_roast ?? roast.roasts[0]}"\n\n— via Roast Me AI 🔥`;
+        `${getPersonality(roast.personality_id).name} roasted me:\n\n"${roast.selected_roast ?? roast.roasts[0]}"\n\n— via Roast Me AI 🔥`;
       if (uri && (await Sharing.isAvailableAsync())) {
         await Sharing.shareAsync(
           Platform.OS === 'android' ? `file://${uri.replace('file://', '')}` : uri,
@@ -177,7 +178,7 @@ export default function RoastCardScreen() {
             <View style={styles.cardDivider} />
 
             <View style={styles.personalityRow}>
-              <Text style={styles.personalityEmoji}>{personality.emoji}</Text>
+              <Image source={personality.image} style={styles.personalityPortrait} resizeMode="cover" />
               <View>
                 <Text style={styles.personalityLabel}>Roasted by</Text>
                 <Text style={styles.personalityName}>{personality.name}</Text>
@@ -336,7 +337,7 @@ const styles = StyleSheet.create({
     marginVertical: 14,
   },
   personalityRow: { flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center' },
-  personalityEmoji: { fontSize: 36 },
+  personalityPortrait: { width: 52, height: 52, borderRadius: 26 },
   personalityLabel: { color: '#9CA3AF', fontSize: 11, textAlign: 'center' },
   personalityName: { color: '#FFFFFF', fontSize: 16, fontWeight: '700', textAlign: 'center' },
   roastTextWrap: { marginVertical: 20 },

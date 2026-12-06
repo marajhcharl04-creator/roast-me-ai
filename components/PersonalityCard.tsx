@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Animated, Image } from 'react-native';
 import type { RoastPersonality } from '@/lib/types';
 
 interface PersonalityCardProps {
@@ -44,7 +44,11 @@ export default function PersonalityCard({
         accessibilityState={{ selected }}
         accessibilityLabel={`${personality.name}: ${personality.description}`}
       >
-        <Text style={styles.emoji}>{personality.emoji}</Text>
+        <Image
+          source={personality.image}
+          style={styles.portrait}
+          resizeMode="cover"
+        />
         <Text style={[styles.name, selected && styles.nameSelected]}>
           {personality.name}
         </Text>
@@ -63,26 +67,31 @@ export default function PersonalityCard({
 
 const styles = StyleSheet.create({
   wrapper: {
-    // Takes ~48% width in a 2-column grid
     width: '48%',
   },
   card: {
     backgroundColor: '#1A1A1A',
     borderRadius: 14,
-    padding: 14,
+    padding: 10,
     borderWidth: 1.5,
     borderColor: '#2D2D2D',
-    minHeight: 100,
+    minHeight: 120,
     position: 'relative',
+    alignItems: 'center',
   },
   cardSelected: {
     borderColor: '#FF6B2B',
     backgroundColor: '#2A1A0E',
   },
-  emoji: { fontSize: 26, marginBottom: 6 },
-  name: { color: '#FFFFFF', fontSize: 14, fontWeight: '700', marginBottom: 3 },
+  portrait: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    marginBottom: 8,
+  },
+  name: { color: '#FFFFFF', fontSize: 13, fontWeight: '700', marginBottom: 3, textAlign: 'center' },
   nameSelected: { color: '#FF6B2B' },
-  description: { color: '#9CA3AF', fontSize: 11, lineHeight: 15 },
+  description: { color: '#9CA3AF', fontSize: 11, lineHeight: 15, textAlign: 'center' },
   selectedBadge: {
     position: 'absolute',
     top: 8,

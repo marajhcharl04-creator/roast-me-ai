@@ -12,6 +12,7 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -374,7 +375,11 @@ export default function BattleScreen() {
                   accessibilityLabel={p.name}
                   accessibilityState={{ selected: selectedPersonalityId === p.id }}
                 >
-                  <Text style={styles.personalityChipEmoji}>{p.emoji}</Text>
+                  <Image
+                    source={p.image}
+                    style={styles.personalityChipImg}
+                    resizeMode="cover"
+                  />
                 </TouchableOpacity>
               ))}
             </View>
@@ -432,10 +437,13 @@ export default function BattleScreen() {
 
                   {b.challenger_opening_roast ? (
                     <View style={styles.openingRoastBox}>
-                      <Text style={styles.openingRoastPersonality}>
-                        {getPersonality(b.challenger_personality_id ?? '').emoji}{' '}
-                        {getPersonality(b.challenger_personality_id ?? '').name}
-                      </Text>
+                        <Text style={styles.openingRoastPersonality}>
+                          <Image
+                            source={getPersonality(b.challenger_personality_id ?? '').image}
+                            style={styles.battlePersonalityThumb}
+                          />{' '}
+                          {getPersonality(b.challenger_personality_id ?? '').name}
+                        </Text>
                       <Text style={styles.openingRoastText}>"{b.challenger_opening_roast}"</Text>
                     </View>
                   ) : null}
@@ -519,9 +527,10 @@ export default function BattleScreen() {
                         <Text style={styles.battleSideUser}>
                           {b.challenger_id === user.id ? 'You' : `@${b.challenger_username}`}
                         </Text>
-                        <Text style={styles.battleSidePersonality}>
-                          {getPersonality(b.challenger_personality_id ?? '').emoji}
-                        </Text>
+                        <Image
+                          source={getPersonality(b.challenger_personality_id ?? '').image}
+                          style={styles.battleSidePersonalityImg}
+                        />
                         {b.challenger_opening_roast ? (
                           <Text style={styles.battleRoastSnippet} numberOfLines={4}>
                             "{b.challenger_opening_roast}"
@@ -555,9 +564,10 @@ export default function BattleScreen() {
                         <Text style={[styles.battleSideUser, styles.textRight]}>
                           {b.opponent_id === user.id ? 'You' : `@${b.opponent_username}`}
                         </Text>
-                        <Text style={[styles.battleSidePersonality, styles.textRight]}>
-                          {getPersonality(b.opponent_personality_id ?? '').emoji}
-                        </Text>
+                        <Image
+                          source={getPersonality(b.opponent_personality_id ?? '').image}
+                          style={styles.battleSidePersonalityImg}
+                        />
                         {b.opponent_opening_roast ? (
                           <Text
                             style={[styles.battleRoastSnippet, styles.textRight]}
@@ -712,7 +722,11 @@ export default function BattleScreen() {
                   accessibilityLabel={p.name}
                   accessibilityState={{ selected: acceptPersonalityId === p.id }}
                 >
-                  <Text style={styles.personalityChipEmoji}>{p.emoji}</Text>
+                  <Image
+                    source={p.image}
+                    style={styles.personalityChipImg}
+                    resizeMode="cover"
+                  />
                 </TouchableOpacity>
               ))}
             </View>
@@ -875,7 +889,7 @@ const styles = StyleSheet.create({
   battleSide: { flex: 1 },
   battleSideRight: { alignItems: 'flex-end' },
   battleSideUser: { color: '#FFFFFF', fontSize: 13, fontWeight: '700', marginBottom: 4 },
-  battleSidePersonality: { fontSize: 20, marginBottom: 4 },
+  battleSidePersonalityImg: { width: 36, height: 36, borderRadius: 18, marginBottom: 4 },
   battleRoastSnippet: {
     color: '#D1D5DB',
     fontSize: 12,
@@ -973,15 +987,16 @@ const styles = StyleSheet.create({
   personalityChip: {
     width: 44,
     height: 44,
-    borderRadius: 12,
-    backgroundColor: '#0F0F0F',
-    borderWidth: 1.5,
+    borderRadius: 22,
+    borderWidth: 2,
     borderColor: '#2D2D2D',
-    alignItems: 'center',
+    overflow: 'hidden',
     justifyContent: 'center',
+    alignItems: 'center',
   },
-  personalityChipActive: { borderColor: '#FF6B2B', backgroundColor: '#2A1A0E' },
-  personalityChipEmoji: { fontSize: 20 },
+  personalityChipActive: { borderColor: '#FF6B2B' },
+  personalityChipImg: { width: 44, height: 44, borderRadius: 22 },
+  battlePersonalityThumb: { width: 20, height: 20, borderRadius: 10 },
   selectedPersonalityName: { color: '#FF6B2B', fontSize: 12, marginTop: 6 },
   sendBtn: {
     backgroundColor: '#FF6B2B',
