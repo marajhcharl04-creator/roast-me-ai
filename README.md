@@ -177,7 +177,7 @@ App → Supabase Auth → JWT
 | Plan | Price | Credits | Features |
 |---|---|---|---|
 | Free | — | 5 starter | Text roasts, 3 personalities |
-| Pro | R49/month | 100/month | All features, Battles |
+| Pro | $5.99/month | 100/month | All features, Battles |
 
 Payments: **test-mode only** (simulated via `upgrade-subscription` Edge Function). Real payments require Google Play billing + Stripe/Yoco webhook integration.
 

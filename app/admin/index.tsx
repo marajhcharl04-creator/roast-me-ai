@@ -25,7 +25,7 @@ interface AdminStatsRpc {
   total_roasts: number;
   total_battles: number;
   pending_reports: number;
-  revenue_estimate_zar: number;
+  revenue_estimate_usd: number;
 }
 
 interface AdminUserRpc {
@@ -229,7 +229,7 @@ export default function AdminDashboard() {
               <StatCard label="Total Users"   value={stats.total_users}           emoji="👤" />
               <StatCard label="Paid Pro"       value={stats.pro_subscriptions}     emoji="✨" />
               <StatCard label="Total Roasts"  value={stats.total_roasts}          emoji="🔥" />
-              <StatCard label="Revenue Est."  value={`R${stats.revenue_estimate_zar.toLocaleString()}`} emoji="💰" />
+              <StatCard label="Revenue Est."  value={`$${(stats.revenue_estimate_usd ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`} emoji="💰" />
             </View>
             {stats.dev_test_subscriptions > 0 && (
               <View style={styles.devTestBanner}>

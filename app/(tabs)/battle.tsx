@@ -288,7 +288,7 @@ export default function BattleScreen() {
             <Text style={styles.upgradeFeature}>🔥 {ROAST_COSTS.battle} credits per battle</Text>
           </View>
           <TouchableOpacity style={styles.upgradeBtn} onPress={() => router.push('/paywall')}>
-            <Text style={styles.upgradeBtnText}>Upgrade to Pro — R49/month</Text>
+            <Text style={styles.upgradeBtnText}>Upgrade to Pro — $5.99/month</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>

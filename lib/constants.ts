@@ -83,7 +83,11 @@ export const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
 
 // ─── Pricing ─────────────────────────────────────────────────────────────────
-export const PRO_PRICE_ZAR = 49;
+// Base price in USD. When RevenueCat / app-store billing is active, use the
+// localised price returned by the billing provider for the user's region.
+export const PRO_PRICE_USD = 5.99;
+/** @deprecated Use PRO_PRICE_USD. Kept only for the admin revenue estimate until billing is live. */
+export const PRO_PRICE_ZAR = 49; // legacy — remove after billing phase
 
 // ─── Low credits warning threshold ───────────────────────────────────────────
 export const LOW_CREDITS_THRESHOLD = 10;

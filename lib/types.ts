@@ -130,7 +130,7 @@ export interface AdminStats {
   total_users: number;
   active_subscriptions: number;
   total_roasts: number;
-  revenue_estimate_zar: number;
+  revenue_estimate_usd: number;
 }
 
 export interface AdminUser {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { PRO_PRICE_ZAR, PRO_MONTHLY_CREDITS } from '@/lib/constants';
+import { PRO_PRICE_USD, PRO_MONTHLY_CREDITS } from '@/lib/constants';
 
 interface UpgradeBannerProps {
   onUpgrade: () => void;
@@ -16,6 +16,8 @@ export default function UpgradeBanner({ onUpgrade, onDismiss }: UpgradeBannerPro
     setVisible(false);
     onDismiss?.();
   };
+
+  const displayPrice = `$${PRO_PRICE_USD.toFixed(2)}`;
 
   return (
     <View style={styles.banner}>
@@ -37,7 +39,7 @@ export default function UpgradeBanner({ onUpgrade, onDismiss }: UpgradeBannerPro
 
       <Text style={styles.desc}>
         Get {PRO_MONTHLY_CREDITS} credits/month, all 6 personalities, Roast Battles, and premium
-        cards. Just R{PRO_PRICE_ZAR}/month.
+        cards. Just {displayPrice}/month.
       </Text>
 
       <View style={styles.perksRow}>
@@ -50,9 +52,9 @@ export default function UpgradeBanner({ onUpgrade, onDismiss }: UpgradeBannerPro
         style={styles.ctaBtn}
         onPress={onUpgrade}
         accessibilityRole="button"
-        accessibilityLabel={`Upgrade to Pro for R${PRO_PRICE_ZAR} per month`}
+        accessibilityLabel={`Upgrade to Pro for ${displayPrice} per month`}
       >
-        <Text style={styles.ctaBtnText}>Go Pro — R{PRO_PRICE_ZAR}/month</Text>
+        <Text style={styles.ctaBtnText}>Go Pro — {displayPrice}/month</Text>
       </TouchableOpacity>
     </View>
   );

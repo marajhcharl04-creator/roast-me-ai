@@ -13,16 +13,20 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
-import { PRO_MONTHLY_CREDITS, PRO_PRICE_ZAR } from '@/lib/constants';
+import { PRO_MONTHLY_CREDITS, PRO_PRICE_USD } from '@/lib/constants';
 
 const PRO_FEATURES = [
   { emoji: '🔥', title: `${PRO_MONTHLY_CREDITS} credits per month`, desc: 'Photo roasts, text roasts, and battles' },
-  { emoji: '🎭', title: 'All 6 personalities', desc: 'African Auntie, Dramatic Ex, and more' },
+  { emoji: '🎭', title: 'All 6 personalities', desc: 'Hype Destroyer, Dramatic Ex, and more' },
   { emoji: '🎴', title: 'Premium roast cards', desc: 'Download & share with style' },
   { emoji: '⚔️', title: 'Roast Battles', desc: 'Challenge friends, let the community vote' },
   { emoji: '📊', title: 'Full history', desc: 'Keep all your roasts forever' },
   { emoji: '🏆', title: 'Battle badges', desc: 'Show off your win record' },
 ];
+
+// Formatted price for display. When RevenueCat is active, use the localised
+// price string returned by the billing provider for the user's region.
+const DISPLAY_PRICE = `$${PRO_PRICE_USD.toFixed(2)}`;
 
 export default function PaywallScreen() {
   const { user } = useAuth();
@@ -30,9 +34,6 @@ export default function PaywallScreen() {
   const router = useRouter();
   const [restoring, setRestoring] = useState(false);
 
-  // Shared helper for the dev-test upgrade path.
-  // The Edge Function blocks this call when ALLOW_TEST_UPGRADES is not set,
-  // so it is safe to call in both dev and production builds.
   const activateDevTest = async () => {
     if (!user) return;
     const { error } = await upgradeToPro(user.id, 'dev_test_pro');
@@ -61,7 +62,7 @@ export default function PaywallScreen() {
     if (Platform.OS === 'android') {
       Alert.alert(
         '🛍️ Google Play Billing',
-        'Google Play Billing (react-native-purchases) is not yet wired up.\n\nIn production this opens the Play Store subscription flow.\n\nFor development: tap "Dev Test" to activate a test subscription.',
+        `Google Play Billing is not yet wired up.\n\nPrice: ${DISPLAY_PRICE}/month (USD)\n\nFor development: tap "Dev Test" to activate a test subscription.`,
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Dev Test', onPress: activateDevTest },
@@ -70,7 +71,7 @@ export default function PaywallScreen() {
     } else if (Platform.OS === 'web') {
       Alert.alert(
         '💳 Web Payment',
-        `Stripe / Yoco / PayStack integration is not yet wired up.\n\nPrice: R${PRO_PRICE_ZAR}/month\n\nFor development: tap "Dev Test" to activate a test subscription.`,
+        `Payment integration is not yet wired up.\n\nPrice: ${DISPLAY_PRICE}/month (USD)\n\nFor development: tap "Dev Test" to activate a test subscription.`,
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Dev Test', onPress: activateDevTest },
@@ -78,8 +79,8 @@ export default function PaywallScreen() {
       );
     } else {
       Alert.alert(
-        'iOS Billing',
-        'App Store billing (react-native-purchases) will be configured here.\n\nThis app is currently targeting Android & Web.',
+        'Billing',
+        'Billing will be configured here.',
         [{ text: 'OK' }]
       );
     }
@@ -123,14 +124,12 @@ export default function PaywallScreen() {
         <View style={styles.hero}>
           <Text style={styles.heroEmoji}>🔥</Text>
           <Text style={styles.heroTitle}>Roast Me AI Pro</Text>
-          <Text style={styles.heroSubtitle}>
-            Level up your roasting game
-          </Text>
+          <Text style={styles.heroSubtitle}>Level up your roasting game</Text>
         </View>
 
         {/* Pricing badge */}
         <View style={styles.priceBadge}>
-          <Text style={styles.priceAmount}>R{PRO_PRICE_ZAR}</Text>
+          <Text style={styles.priceAmount}>{DISPLAY_PRICE}</Text>
           <Text style={styles.pricePer}>/month</Text>
         </View>
         <Text style={styles.cancelNote}>Cancel anytime · No commitment</Text>
@@ -162,7 +161,7 @@ export default function PaywallScreen() {
           ) : (
             <>
               <Text style={styles.subscribeBtnTitle}>Subscribe Now</Text>
-              <Text style={styles.subscribeBtnSub}>R{PRO_PRICE_ZAR}/month</Text>
+              <Text style={styles.subscribeBtnSub}>{DISPLAY_PRICE}/month</Text>
             </>
           )}
         </TouchableOpacity>
@@ -236,11 +235,7 @@ const styles = StyleSheet.create({
   subscribeBtnSub: { color: 'rgba(255,255,255,0.75)', fontSize: 13, marginTop: 2 },
   btnDisabled: { opacity: 0.6 },
   storeNote: { color: '#6B7280', fontSize: 11, textAlign: 'center', marginTop: 10 },
-  restoreBtn: {
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 12,
-  },
+  restoreBtn: { paddingVertical: 14, alignItems: 'center', marginTop: 12 },
   restoreBtnText: { color: '#9CA3AF', fontSize: 14 },
   alreadyProWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   alreadyProEmoji: { fontSize: 56, marginBottom: 16 },
