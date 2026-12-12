@@ -480,10 +480,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ roasts, roast_id: roastRecord.id });
   } catch (err) {
     console.error('[roast-generator] error:', err);
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    if (message.includes('aborted') || message.includes('timeout')) {
+    // Deno's AbortController throws a DOMException (not a subclass of Error),
+    // so `err instanceof Error` is false for timeout aborts.
+    // We also check DOMException.name and the Deno-specific abort message.
+    const isDomException = typeof DOMException !== 'undefined' && err instanceof DOMException;
+    const isAbort =
+      isDomException ||
+      (err instanceof Error && (
+        err.name === 'AbortError' ||
+        err.message.includes('aborted') ||
+        err.message.includes('signal is aborted') ||
+        err.message.includes('timeout')
+      ));
+    if (isAbort) {
       return json({ error: 'Roast generation timed out. Please try again.' }, 504);
     }
+    const message = err instanceof Error ? err.message : String(err);
     return json({ error: message }, 500);
   }
 });
