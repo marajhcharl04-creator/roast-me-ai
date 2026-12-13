@@ -13,7 +13,6 @@ import {
 import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
-import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function RegisterScreen() {
   const [email, setEmail] = useState('');
@@ -24,24 +23,9 @@ export default function RegisterScreen() {
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
 
-  const { signUp, signInWithGoogle, loading } = useAuth();
+  const { signUp, loading } = useAuth();
   const router = useRouter();
-
-  const isAnyLoading = loading || googleLoading;
-
-  const handleGoogleSignIn = async () => {
-    setLocalError(null);
-    setGoogleLoading(true);
-    try {
-      const { error } = await signInWithGoogle();
-      if (error) setLocalError(error);
-      // Success: onAuthStateChange → _layout.tsx navigates to (tabs)
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
 
   const validate = (): string | null => {
     if (!email.trim()) return 'Email is required.';
@@ -113,19 +97,6 @@ export default function RegisterScreen() {
           </View>
 
           <View style={styles.form}>
-            {/* Google Sign-In — fastest registration path */}
-            <GoogleSignInButton
-              onPress={handleGoogleSignIn}
-              loading={googleLoading}
-              disabled={isAnyLoading && !googleLoading}
-            />
-
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>or register with email</Text>
-              <View style={styles.dividerLine} />
-            </View>
-
             <Text style={styles.label}>Email</Text>
             <TextInput
               style={styles.input}
@@ -210,13 +181,13 @@ export default function RegisterScreen() {
             )}
 
             <TouchableOpacity
-              style={[styles.btn, styles.btnPrimary, isAnyLoading && styles.btnDisabled]}
+              style={[styles.btn, styles.btnPrimary, loading && styles.btnDisabled]}
               onPress={handleSignUp}
-              disabled={isAnyLoading}
+              disabled={loading}
               accessibilityRole="button"
               accessibilityLabel="Create account"
             >
-              {loading && !googleLoading ? (
+              {loading ? (
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.btnPrimaryText}>Create Account</Text>

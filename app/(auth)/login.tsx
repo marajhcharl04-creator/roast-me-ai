@@ -13,14 +13,12 @@ import {
 import { Link, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '@/hooks/useAuth';
-import GoogleSignInButton from '@/components/GoogleSignInButton';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
-  const [googleLoading, setGoogleLoading] = useState(false);
-  const { signIn, signInWithGoogle, continueAsGuest, loading } = useAuth();
+  const { signIn, continueAsGuest, loading } = useAuth();
   const router = useRouter();
 
   const handleSignIn = async () => {
@@ -37,27 +35,10 @@ export default function LoginScreen() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    setLocalError(null);
-    setGoogleLoading(true);
-    try {
-      const { error } = await signInWithGoogle();
-      if (error) {
-        setLocalError(error);
-      }
-      // On success: web redirects away; native triggers onAuthStateChange →
-      // _layout.tsx routes to (tabs) automatically.
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
-
   const handleGuest = () => {
     continueAsGuest();
     router.replace('/(tabs)');
   };
-
-  const isAnyLoading = loading || googleLoading;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -110,13 +91,13 @@ export default function LoginScreen() {
             )}
 
             <TouchableOpacity
-              style={[styles.btn, styles.btnPrimary, isAnyLoading && styles.btnDisabled]}
+              style={[styles.btn, styles.btnPrimary, loading && styles.btnDisabled]}
               onPress={handleSignIn}
-              disabled={isAnyLoading}
+              disabled={loading}
               accessibilityRole="button"
               accessibilityLabel="Sign in"
             >
-              {loading && !googleLoading ? (
+              {loading ? (
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.btnPrimaryText}>Sign In</Text>
@@ -132,24 +113,10 @@ export default function LoginScreen() {
               <Text style={styles.forgotText}>Forgot password?</Text>
             </TouchableOpacity>
 
-            {/* Divider */}
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>or</Text>
-              <View style={styles.dividerLine} />
-            </View>
-
-            {/* Google Sign-In */}
-            <GoogleSignInButton
-              onPress={handleGoogleSignIn}
-              loading={googleLoading}
-              disabled={isAnyLoading && !googleLoading}
-            />
-
             <TouchableOpacity
-              style={[styles.btn, styles.btnGuest, isAnyLoading && styles.btnDisabled]}
+              style={[styles.btn, styles.btnGuest, loading && styles.btnDisabled]}
               onPress={handleGuest}
-              disabled={isAnyLoading}
+              disabled={loading}
               accessibilityRole="button"
               accessibilityLabel="Continue as guest"
             >
