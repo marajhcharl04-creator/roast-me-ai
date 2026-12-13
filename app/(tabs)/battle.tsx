@@ -21,6 +21,7 @@ import { useSubscription } from '@/hooks/useSubscription';
 import { ROAST_PERSONALITIES, ROAST_COSTS } from '@/lib/constants';
 import { supabase } from '@/lib/supabase';
 import { getPersonality } from '@/hooks/useRoast';
+import { shareRoastText, getAppLink } from '@/lib/sharing';
 import type { RoastBattle } from '@/lib/types';
 
 // ─── Enriched battle type (includes profile + vote info) ─────────────────────
@@ -288,7 +289,7 @@ export default function BattleScreen() {
             <Text style={styles.upgradeFeature}>🔥 {ROAST_COSTS.battle} credits per battle</Text>
           </View>
           <TouchableOpacity style={styles.upgradeBtn} onPress={() => router.push('/paywall')}>
-            <Text style={styles.upgradeBtnText}>Upgrade to Pro — $5.99/month</Text>
+            <Text style={styles.upgradeBtnText}>Upgrade to Pro — $1.99/month</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -437,13 +438,15 @@ export default function BattleScreen() {
 
                   {b.challenger_opening_roast ? (
                     <View style={styles.openingRoastBox}>
-                        <Text style={styles.openingRoastPersonality}>
+                        <View style={styles.openingRoastPersonalityRow}>
                           <Image
                             source={getPersonality(b.challenger_personality_id ?? '').image}
                             style={styles.battlePersonalityThumb}
-                          />{' '}
-                          {getPersonality(b.challenger_personality_id ?? '').name}
-                        </Text>
+                          />
+                          <Text style={styles.openingRoastPersonality}>
+                            {getPersonality(b.challenger_personality_id ?? '').name}
+                          </Text>
+                        </View>
                       <Text style={styles.openingRoastText}>"{b.challenger_opening_roast}"</Text>
                     </View>
                   ) : null}
@@ -665,6 +668,20 @@ export default function BattleScreen() {
                             ? `@${b.challenger_username}`
                             : `@${b.opponent_username}`}
                         </Text>
+                        {b.winner_id === user.id && (
+                          <TouchableOpacity
+                            style={styles.battleShareBtn}
+                            onPress={async () => {
+                              const caption =
+                                `🏆 I just won a Roast Battle on Roast Me AI! ` +
+                                `${b.challenger_votes + b.opponent_votes} votes and I took the crown. ` +
+                                `Think you can beat me? 🔥\n${getAppLink()}`;
+                              await shareRoastText(caption);
+                            }}
+                          >
+                            <Text style={styles.battleShareBtnText}>📤 Share Win</Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
                     ) : (
                       <View style={styles.tieBadge}>
@@ -853,6 +870,12 @@ const styles = StyleSheet.create({
     borderLeftWidth: 3,
     borderLeftColor: '#8B5CF6',
   },
+  openingRoastPersonalityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
   openingRoastPersonality: {
     color: '#9CA3AF',
     fontSize: 11,
@@ -951,6 +974,15 @@ const styles = StyleSheet.create({
     borderColor: '#FF6B2B',
   },
   winnerText: { color: '#FF6B2B', fontWeight: '700', fontSize: 14 },
+  battleShareBtn: {
+    marginTop: 8,
+    backgroundColor: '#FF6B2B',
+    borderRadius: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    alignSelf: 'center',
+  },
+  battleShareBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 12 },
   tieBadge: {
     marginTop: 12,
     backgroundColor: '#1A1A2A',

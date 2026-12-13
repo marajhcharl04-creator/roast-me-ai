@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { supabase } from '@/lib/supabase';
+import { logInUser, logOutUser } from '@/lib/revenueCat';
 import type { Profile, User } from '@/lib/types';
 
 interface AuthState {
@@ -131,6 +132,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         password,
         options: {
           data: { username, display_name: username },
+          // Supply the deep-link redirect so email confirmation opens the app
+          // rather than Supabase's default Site URL (localhost:3000).
+          // The scheme 'roastmeai' is registered in app.config.ts.
+          emailRedirectTo: 'roastmeai://email-confirmation',
         },
       });
       if (error) throw error;
@@ -256,6 +261,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async () => {    set({ loading: true });
     try {
+      // Dissociate RevenueCat session before Supabase sign-out so the RC
+      // anonymous user cannot be accidentally re-associated on next login.
+      await logOutUser();
       await supabase.auth.signOut();
     } finally {
       set({ user: null, profile: null, session: null, isGuest: false, loading: false });
@@ -282,6 +290,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       if (error) throw error;
       const profile = data as Profile;
       set({ profile });
+
+      // Identify the user to RevenueCat using their Supabase UUID.
+      // This ensures RevenueCat webhook events can be matched back to the
+      // correct Supabase user record.
+      await logInUser(id);
 
       // P1-B: sign out banned users immediately on profile load.
       // The Edge Function already blocks banned users server-side; this

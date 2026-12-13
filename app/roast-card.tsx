@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,6 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
-  Share,
   Platform,
   Modal,
   TextInput,
@@ -15,11 +14,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import * as Sharing from 'expo-sharing';
-import { captureRef } from 'react-native-view-shot';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { getPersonality } from '@/hooks/useRoast';
+import ShareSheet, { type CardFormat } from '@/components/ShareSheet';
 import type { Roast } from '@/lib/types';
 
 export default function RoastCardScreen() {
@@ -29,7 +27,8 @@ export default function RoastCardScreen() {
   const [roast, setRoast] = useState<Roast | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [format, setFormat] = useState<CardFormat>('square');
   const [showReport, setShowReport] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reporting, setReporting] = useState(false);
@@ -60,55 +59,6 @@ export default function RoastCardScreen() {
     }
   };
 
-  const displayName =
-    profile?.display_name ?? profile?.username ?? user?.email?.split('@')[0] ?? 'Anonymous';
-
-  const handleShare = async () => {
-    if (!roast) return;
-    try {
-      const uri = await captureRef(cardRef, { format: 'png', quality: 1 });
-      const shareText =
-        `${getPersonality(roast.personality_id).name} roasted me:\n\n"${roast.selected_roast ?? roast.roasts[0]}"\n\n— via Roast Me AI 🔥`;
-      if (uri && (await Sharing.isAvailableAsync())) {
-        await Sharing.shareAsync(
-          Platform.OS === 'android' ? `file://${uri.replace('file://', '')}` : uri,
-          { mimeType: 'image/png', dialogTitle: 'Share your roast card' }
-        );
-      } else {
-        await Share.share({ message: shareText });
-      }
-    } catch {
-      if (roast) {
-        const shareText = `"${roast.selected_roast ?? roast.roasts[0]}"\n\n— Roasted by Roast Me AI 🔥`;
-        await Share.share({ message: shareText }).catch(() => undefined);
-      }
-    }
-  };
-
-  const handleDownload = async () => {
-    if (!roast) return;
-    setSaving(true);
-    try {
-      const uri = await captureRef(cardRef, { format: 'png', quality: 1 });
-      if (uri && Platform.OS !== 'web' && (await Sharing.isAvailableAsync())) {
-        await Sharing.shareAsync(uri, {
-          mimeType: 'image/png',
-          dialogTitle: 'Save roast card',
-          UTI: 'public.png',
-        });
-      } else if (uri && Platform.OS === 'web') {
-        const a = document.createElement('a');
-        a.href = uri;
-        a.download = 'roast-card.png';
-        a.click();
-      }
-    } catch {
-      // Silently ignore — user cancelled dialog or capability unavailable
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleReport = async () => {
     if (reportReason.trim().length < 10) {
       Alert.alert('Too Short', 'Please describe the issue in at least 10 characters.');
@@ -130,7 +80,7 @@ export default function RoastCardScreen() {
       setShowReport(false);
       setReportReason('');
       Alert.alert('Report Submitted', 'Thank you. Our team will review this content within 24 hours.');
-    } catch (err) {
+    } catch {
       Alert.alert('Error', 'Failed to submit report. Please try again.');
     } finally {
       setReporting(false);
@@ -162,36 +112,62 @@ export default function RoastCardScreen() {
   }
 
   const personality = getPersonality(roast.personality_id);
-  const roastText = roast.selected_roast ?? roast.roasts[0];
+  const roastText = roast.selected_roast ?? roast.roasts?.[0] ?? '';
+  const displayName =
+    profile?.display_name ?? profile?.username ?? user?.email?.split('@')[0] ?? 'Anonymous';
 
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content}>
-        {/* Card */}
-        <View ref={cardRef} collapsable={false} style={styles.cardWrap}>
+
+        {/* ── Roast Card ─────────────────────────────────────────────────────── */}
+        <View
+          ref={cardRef}
+          collapsable={false}
+          style={[
+            styles.cardOuter,
+            format === 'portrait' ? styles.cardOuterPortrait : styles.cardOuterSquare,
+          ]}
+        >
           <View style={styles.card}>
-            {/* Flame decorations */}
+            {/* Corner flames */}
             <Text style={styles.flameTopLeft}>🔥</Text>
             <Text style={styles.flameTopRight}>🔥</Text>
 
+            {/* Brand */}
             <Text style={styles.cardBrand}>ROAST ME AI</Text>
             <View style={styles.cardDivider} />
 
+            {/* Persona */}
             <View style={styles.personalityRow}>
-              <Image source={personality.image} style={styles.personalityPortrait} resizeMode="cover" />
+              <Image
+                source={personality.image}
+                style={styles.personalityPortrait}
+                resizeMode="cover"
+              />
               <View>
                 <Text style={styles.personalityLabel}>Roasted by</Text>
                 <Text style={styles.personalityName}>{personality.name}</Text>
               </View>
             </View>
 
+            {/* Roast text — main attraction */}
             <View style={styles.roastTextWrap}>
               <Text style={styles.quoteMark}>❝</Text>
-              <Text style={styles.roastText}>{roastText}</Text>
+              <Text
+                style={[
+                  styles.roastText,
+                  roastText.length > 180 && styles.roastTextSmall,
+                ]}
+              >
+                {roastText}
+              </Text>
               <Text style={styles.quoteMarkEnd}>❞</Text>
             </View>
 
             <View style={styles.cardDivider} />
+
+            {/* Victim + metadata */}
             <Text style={styles.victimName}>{displayName}</Text>
             <Text style={styles.cardDate}>
               {new Date(roast.created_at).toLocaleDateString('en-ZA', {
@@ -201,30 +177,35 @@ export default function RoastCardScreen() {
               })}
             </Text>
             <Text style={styles.cardFooter}>
-              {roast.intensity >= 4 ? '🔥🔥🔥 Savage' : roast.intensity >= 3 ? '🔥🔥 Spicy' : '🔥 Mild'} ·{' '}
-              {roast.roast_type === 'photo' ? 'Photo Roast' : 'Text Roast'}
+              {roast.intensity >= 4 ? '🔥🔥🔥 Savage' : roast.intensity >= 3 ? '🔥🔥 Spicy' : '🔥 Mild'}{' '}
+              · {roast.roast_type === 'photo' ? 'Photo Roast' : 'Text Roast'}
             </Text>
 
+            {/* Promo footer */}
+            <Text style={styles.promoText}>
+              Think you can take a roast? Try Roast Me AI.
+            </Text>
+
+            {/* Corner flames */}
             <Text style={styles.flameBottomLeft}>🔥</Text>
             <Text style={styles.flameBottomRight}>🔥</Text>
           </View>
         </View>
 
-        {/* Actions */}
+        {/* ── Actions ────────────────────────────────────────────────────────── */}
         <View style={styles.actionRow}>
-          <TouchableOpacity style={styles.actionBtn} onPress={handleShare}>
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.actionBtnPrimary]}
+            onPress={() => setShowShare(true)}
+          >
             <Text style={styles.actionBtnEmoji}>📤</Text>
-            <Text style={styles.actionBtnLabel}>Share</Text>
+            <Text style={[styles.actionBtnLabel, styles.actionBtnLabelPrimary]}>Share</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.actionBtn} onPress={handleDownload} disabled={saving}>
-            <Text style={styles.actionBtnEmoji}>💾</Text>
-            <Text style={styles.actionBtnLabel}>{saving ? 'Saving…' : 'Save'}</Text>
-          </TouchableOpacity>
+
           {user && (
             <TouchableOpacity
               style={styles.actionBtn}
               onPress={() => setShowReport(true)}
-              accessibilityLabel="Report content"
             >
               <Text style={styles.actionBtnEmoji}>🚩</Text>
               <Text style={styles.actionBtnLabel}>Report</Text>
@@ -245,7 +226,18 @@ export default function RoastCardScreen() {
         )}
       </ScrollView>
 
-      {/* Report modal */}
+      {/* ── Share Sheet ─────────────────────────────────────────────────────── */}
+      <ShareSheet
+        visible={showShare}
+        onClose={() => setShowShare(false)}
+        cardRef={cardRef}
+        roastText={roastText}
+        personalityName={personality.name}
+        format={format}
+        onFormatChange={setFormat}
+      />
+
+      {/* ── Report Modal ─────────────────────────────────────────────────────── */}
       <Modal
         visible={showReport}
         animationType="slide"
@@ -272,21 +264,19 @@ export default function RoastCardScreen() {
             <Text style={styles.charCount}>{reportReason.length}/500</Text>
             <View style={styles.modalBtns}>
               <TouchableOpacity
-                style={styles.cancelBtn}
+                style={styles.cancelBtnModal}
                 onPress={() => { setShowReport(false); setReportReason(''); }}
               >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
+                <Text style={styles.cancelBtnModalText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.reportBtn, reporting && styles.btnDisabled]}
                 onPress={handleReport}
                 disabled={reporting}
               >
-                {reporting ? (
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                ) : (
-                  <Text style={styles.reportBtnText}>Submit</Text>
-                )}
+                {reporting
+                  ? <ActivityIndicator color="#FFFFFF" size="small" />
+                  : <Text style={styles.reportBtnText}>Submit</Text>}
               </TouchableOpacity>
             </View>
           </View>
@@ -299,62 +289,89 @@ export default function RoastCardScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#0F0F0F' },
   content: { padding: 20, paddingBottom: 60 },
-  cardWrap: { backgroundColor: '#0F0F0F' },
   centerWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
   errorEmoji: { fontSize: 48, marginBottom: 12 },
   errorText: { color: '#9CA3AF', fontSize: 14, textAlign: 'center', marginBottom: 20 },
   backBtn: { backgroundColor: '#FF6B2B', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 28 },
   backBtnText: { color: '#FFFFFF', fontWeight: '700' },
+
+  // Card outer — drives the aspect ratio for capture
+  cardOuter: { backgroundColor: '#0F0F0F' },
+  cardOuterSquare: { aspectRatio: 1 },
+  cardOuterPortrait: { aspectRatio: 9 / 16, minHeight: 400 },
+
   card: {
+    flex: 1,
     backgroundColor: '#1A1A1A',
     borderRadius: 22,
-    padding: 28,
+    padding: 24,
     borderWidth: 2,
     borderColor: '#FF6B2B',
     position: 'relative',
-    // Orange-to-purple glow effect described via layered borders/shadows
     shadowColor: '#FF6B2B',
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.4,
     shadowRadius: 24,
     elevation: 12,
     overflow: 'hidden',
+    justifyContent: 'center',
   },
-  flameTopLeft: { position: 'absolute', top: 12, left: 14, fontSize: 20, opacity: 0.7 },
-  flameTopRight: { position: 'absolute', top: 12, right: 14, fontSize: 20, opacity: 0.7 },
-  flameBottomLeft: { position: 'absolute', bottom: 12, left: 14, fontSize: 20, opacity: 0.7 },
-  flameBottomRight: { position: 'absolute', bottom: 12, right: 14, fontSize: 20, opacity: 0.7 },
+  flameTopLeft:    { position: 'absolute', top: 10, left: 12, fontSize: 18, opacity: 0.7 },
+  flameTopRight:   { position: 'absolute', top: 10, right: 12, fontSize: 18, opacity: 0.7 },
+  flameBottomLeft: { position: 'absolute', bottom: 10, left: 12, fontSize: 18, opacity: 0.7 },
+  flameBottomRight:{ position: 'absolute', bottom: 10, right: 12, fontSize: 18, opacity: 0.7 },
+
   cardBrand: {
     color: '#FF6B2B',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 4,
     textAlign: 'center',
   },
   cardDivider: {
     height: 1,
-    backgroundColor: 'rgba(139, 92, 246, 0.4)',
-    marginVertical: 14,
+    backgroundColor: 'rgba(139,92,246,0.4)',
+    marginVertical: 12,
   },
-  personalityRow: { flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'center' },
-  personalityPortrait: { width: 52, height: 52, borderRadius: 26 },
-  personalityLabel: { color: '#9CA3AF', fontSize: 11, textAlign: 'center' },
-  personalityName: { color: '#FFFFFF', fontSize: 16, fontWeight: '700', textAlign: 'center' },
-  roastTextWrap: { marginVertical: 20 },
-  quoteMark: { color: '#8B5CF6', fontSize: 32, textAlign: 'left', opacity: 0.6 },
-  quoteMarkEnd: { color: '#8B5CF6', fontSize: 32, textAlign: 'right', opacity: 0.6 },
+  personalityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  personalityPortrait: { width: 48, height: 48, borderRadius: 24 },
+  personalityLabel: { color: '#9CA3AF', fontSize: 10 },
+  personalityName: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+
+  roastTextWrap: { marginVertical: 12 },
+  quoteMark:    { color: '#8B5CF6', fontSize: 28, opacity: 0.6 },
+  quoteMarkEnd: { color: '#8B5CF6', fontSize: 28, opacity: 0.6, textAlign: 'right' },
   roastText: {
     color: '#FFFFFF',
-    fontSize: 19,
-    lineHeight: 30,
+    fontSize: 18,
+    lineHeight: 28,
     textAlign: 'center',
     fontWeight: '600',
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
   },
-  victimName: { color: '#FF6B2B', fontSize: 15, fontWeight: '700', textAlign: 'center' },
-  cardDate: { color: '#9CA3AF', fontSize: 12, textAlign: 'center', marginTop: 2 },
-  cardFooter: { color: '#6B7280', fontSize: 11, textAlign: 'center', marginTop: 8 },
-  actionRow: { flexDirection: 'row', gap: 12, marginTop: 24 },
+  roastTextSmall: {
+    fontSize: 14,
+    lineHeight: 22,
+  },
+
+  victimName: { color: '#FF6B2B', fontSize: 14, fontWeight: '700', textAlign: 'center' },
+  cardDate:   { color: '#9CA3AF', fontSize: 11, textAlign: 'center', marginTop: 2 },
+  cardFooter: { color: '#6B7280', fontSize: 10, textAlign: 'center', marginTop: 6 },
+  promoText:  {
+    color: '#6B7280',
+    fontSize: 9,
+    textAlign: 'center',
+    marginTop: 10,
+    fontStyle: 'italic',
+  },
+
+  actionRow: { flexDirection: 'row', gap: 12, marginTop: 20 },
   actionBtn: {
     flex: 1,
     backgroundColor: '#1A1A1A',
@@ -364,8 +381,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#2D2D2D',
   },
+  actionBtnPrimary: {
+    backgroundColor: '#FF6B2B',
+    borderColor: '#FF6B2B',
+  },
   actionBtnEmoji: { fontSize: 22 },
   actionBtnLabel: { color: '#FFFFFF', fontSize: 13, fontWeight: '600', marginTop: 4 },
+  actionBtnLabelPrimary: { color: '#FFFFFF', fontWeight: '800' },
+
   alternates: {
     marginTop: 28,
     backgroundColor: '#1A1A1A',
@@ -375,13 +398,9 @@ const styles = StyleSheet.create({
     borderColor: '#2D2D2D',
   },
   alternatesTitle: { color: '#9CA3AF', fontSize: 13, fontWeight: '700', marginBottom: 10 },
-  alternateText: { color: '#D1D5DB', fontSize: 14, lineHeight: 22, marginBottom: 8 },
-  // Report modal
-  modalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0,0,0,0.65)',
-  },
+  alternateText:   { color: '#D1D5DB', fontSize: 14, lineHeight: 22, marginBottom: 8 },
+
+  modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.65)' },
   modalSheet: {
     backgroundColor: '#1A1A1A',
     borderTopLeftRadius: 20,
@@ -389,7 +408,7 @@ const styles = StyleSheet.create({
     padding: 24,
     paddingBottom: 48,
   },
-  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginBottom: 6 },
+  modalTitle:    { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginBottom: 6 },
   modalSubtitle: { color: '#9CA3AF', fontSize: 13, lineHeight: 18, marginBottom: 14 },
   reportInput: {
     backgroundColor: '#0F0F0F',
@@ -402,22 +421,10 @@ const styles = StyleSheet.create({
     minHeight: 100,
   },
   charCount: { color: '#6B7280', fontSize: 11, textAlign: 'right', marginTop: 4, marginBottom: 16 },
-  modalBtns: { flexDirection: 'row', gap: 10 },
-  cancelBtn: {
-    flex: 1,
-    backgroundColor: '#2D2D2D',
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  cancelBtnText: { color: '#9CA3AF', fontWeight: '700', fontSize: 14 },
-  reportBtn: {
-    flex: 2,
-    backgroundColor: '#FF4444',
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-  },
-  reportBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
-  btnDisabled: { opacity: 0.6 },
+  modalBtns:         { flexDirection: 'row', gap: 10 },
+  cancelBtnModal:    { flex: 1, backgroundColor: '#2D2D2D', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+  cancelBtnModalText:{ color: '#9CA3AF', fontWeight: '700', fontSize: 14 },
+  reportBtn:         { flex: 2, backgroundColor: '#FF4444', borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
+  reportBtnText:     { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  btnDisabled:       { opacity: 0.6 },
 });

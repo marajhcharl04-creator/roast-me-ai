@@ -6,7 +6,6 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
-  FlatList,
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -118,16 +117,15 @@ export default function HomeScreen() {
           />
         )}
 
-        {/* Featured personalities */}
+        {/* Featured personalities — ScrollView avoids FlatList-in-ScrollView nesting */}
         <Text style={styles.sectionTitle}>🔥 Choose Your Roaster</Text>
-        <FlatList
-          data={ROAST_PERSONALITIES}
-          keyExtractor={(item) => item.id}
-          renderItem={renderPersonality}
+        <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.carousel}
-        />
+        >
+          {ROAST_PERSONALITIES.map((item) => renderPersonality({ item }))}
+        </ScrollView>
 
         {/* Recent roasts */}
         <View style={styles.recentHeaderRow}>
@@ -163,7 +161,7 @@ export default function HomeScreen() {
                   </Text>
                 </View>
                 <Text style={styles.recentText} numberOfLines={2}>
-                  {r.selected_roast ?? r.roasts[0]}
+                  {r.selected_roast ?? r.roasts?.[0] ?? ''}
                 </Text>
               </TouchableOpacity>
             );

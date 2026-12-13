@@ -62,12 +62,15 @@ export const supabase = createClient(
       persistSession: true,
       detectSessionInUrl: Platform.OS === 'web',
     },
-    // During Expo static web export the Supabase client is instantiated in
-    // Node.js (SSR renderer). Node < 22 has no native WebSocket; we provide
-    // the 'ws' package so realtime-js does not throw at module load time.
-    // On native and browser runtimes this option is ignored.
-    ...(typeof window === 'undefined' && typeof globalThis.WebSocket === 'undefined'
-      ? { realtime: { transport: require('ws') } }
-      : {}),
+    // React Native provides a native WebSocket globally — Supabase Realtime
+    // picks it up automatically. No transport option is needed here.
+    //
+    // The 'ws' package previously passed here for Node.js SSR (web export)
+    // caused Metro to bundle ws → stream (a Node.js built-in) into the
+    // native Android bundle, breaking the build.
+    //
+    // The web static export SSR issue is handled separately via
+    // supabase.web.ts (platform-specific module) if needed, keeping
+    // Node.js dependencies out of the native bundle entirely.
   }
 );

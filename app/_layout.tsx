@@ -5,9 +5,15 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as SplashScreen from 'expo-splash-screen';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
+import { configureRevenueCat } from '@/lib/revenueCat';
 
 // Keep splash visible while we initialise
 SplashScreen.preventAutoHideAsync();
+
+// Configure RevenueCat once at module load — before any component renders.
+// This is a synchronous call that sets up the SDK; actual network calls happen
+// lazily when offerings or customer info are first requested.
+configureRevenueCat();
 
 export default function RootLayout() {
   const { initialized, session, isGuest, isPasswordRecovery, initialize } = useAuth();

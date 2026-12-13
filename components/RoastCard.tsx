@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,9 +11,9 @@ import {
   TextInput,
   ActivityIndicator,
 } from 'react-native';
-import { useRoastStore } from '@/hooks/useRoast';
-import { getPersonality } from '@/hooks/useRoast';
+import { useRoastStore, getPersonality } from '@/hooks/useRoast';
 import { supabase } from '@/lib/supabase';
+import ShareSheet, { type CardFormat } from '@/components/ShareSheet';
 
 interface RoastCardProps {
   roastText: string;
@@ -41,8 +41,11 @@ export default function RoastCard({
   const { deleteRoast } = useRoastStore();
   const [expanded, setExpanded] = useState(false);
   const [showReport, setShowReport] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const [shareFormat, setShareFormat] = useState<CardFormat>('square');
   const [reportReason, setReportReason] = useState('');
   const [reporting, setReporting] = useState(false);
+  const cardRef = useRef<View>(null);
   const personality = getPersonality(personalityId);
 
   const TRUNCATE_LIMIT = 120;
@@ -50,14 +53,8 @@ export default function RoastCard({
   const displayText =
     expanded || !isTruncatable ? roastText : roastText.slice(0, TRUNCATE_LIMIT) + '…';
 
-  const handleShare = async () => {
-    try {
-      await Share.share({
-        message: `${personality.name} roasted me:\n\n"${roastText}"\n\n— Roast Me AI 🔥`,
-      });
-    } catch {
-      // User cancelled
-    }
+  const handleShare = () => {
+    setShowShare(true);
   };
 
   const handleDelete = () => {
@@ -109,6 +106,33 @@ export default function RoastCard({
 
   return (
     <>
+      {/* Hidden off-screen card used as the capture target for sharing */}
+      <View
+        ref={cardRef}
+        collapsable={false}
+        style={styles.hiddenCard}
+        pointerEvents="none"
+      >
+        <View style={styles.hiddenCardInner}>
+          <Text style={styles.hiddenBrand}>ROAST ME AI</Text>
+          <View style={styles.hiddenDivider} />
+          <View style={styles.hiddenPersonalityRow}>
+            <Image source={personality.image} style={styles.hiddenPortrait} resizeMode="cover" />
+            <View>
+              <Text style={styles.hiddenPersonalityLabel}>Roasted by</Text>
+              <Text style={styles.hiddenPersonalityName}>{personality.name}</Text>
+            </View>
+          </View>
+          <Text style={styles.hiddenQuote}>❝</Text>
+          <Text style={[styles.hiddenRoastText, roastText.length > 180 && styles.hiddenRoastTextSmall]}>
+            {roastText}
+          </Text>
+          <Text style={[styles.hiddenQuote, { textAlign: 'right' }]}>❞</Text>
+          <View style={styles.hiddenDivider} />
+          <Text style={styles.hiddenPromo}>Think you can take a roast? Try Roast Me AI.</Text>
+        </View>
+      </View>
+
       <TouchableOpacity
         style={styles.card}
         onPress={onOpen}
@@ -199,9 +223,19 @@ export default function RoastCard({
         )}
       </TouchableOpacity>
 
+      {/* Share sheet */}
+      <ShareSheet
+        visible={showShare}
+        onClose={() => setShowShare(false)}
+        cardRef={cardRef}
+        roastText={roastText}
+        personalityName={personality.name}
+        format={shareFormat}
+        onFormatChange={setShareFormat}
+      />
+
       {/* Report modal */}
-      <Modal
-        visible={showReport}
+      <Modal        visible={showReport}
         animationType="slide"
         transparent
         onRequestClose={() => setShowReport(false)}
@@ -358,4 +392,33 @@ const styles = StyleSheet.create({
   },
   reportBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
   btnDisabled: { opacity: 0.6 },
+  // Hidden capturable card for sharing
+  hiddenCard: {
+    position: 'absolute',
+    left: -9999,
+    top: 0,
+    width: 400,
+    height: 400,
+    backgroundColor: '#0F0F0F',
+  },
+  hiddenCardInner: {
+    flex: 1,
+    backgroundColor: '#1A1A1A',
+    borderRadius: 20,
+    padding: 24,
+    borderWidth: 2,
+    borderColor: '#FF6B2B',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  hiddenBrand: { color: '#FF6B2B', fontSize: 10, fontWeight: '900', letterSpacing: 4, textAlign: 'center' },
+  hiddenDivider: { height: 1, backgroundColor: 'rgba(139,92,246,0.4)', marginVertical: 10 },
+  hiddenPersonalityRow: { flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center', marginBottom: 8 },
+  hiddenPortrait: { width: 40, height: 40, borderRadius: 20 },
+  hiddenPersonalityLabel: { color: '#9CA3AF', fontSize: 9 },
+  hiddenPersonalityName: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  hiddenQuote: { color: '#8B5CF6', fontSize: 24, opacity: 0.6 },
+  hiddenRoastText: { color: '#FFFFFF', fontSize: 15, lineHeight: 22, textAlign: 'center', fontWeight: '600', paddingHorizontal: 4 },
+  hiddenRoastTextSmall: { fontSize: 12, lineHeight: 18 },
+  hiddenPromo: { color: '#6B7280', fontSize: 8, textAlign: 'center', fontStyle: 'italic', marginTop: 8 },
 });

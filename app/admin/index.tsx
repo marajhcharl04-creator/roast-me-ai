@@ -75,7 +75,7 @@ export default function AdminDashboard() {
   useEffect(() => {
     if (profile && !profile.is_admin) {
       Alert.alert('Access Denied', 'Admin area is restricted.', [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => router.replace('/(tabs)') },
       ]);
     }
   }, [profile?.is_admin]);
@@ -103,6 +103,8 @@ export default function AdminDashboard() {
       if (statsRes.error) throw statsRes.error;
       if (usersRes.error) throw usersRes.error;
       if (reportsRes.error) throw reportsRes.error;
+      // usageRes is best-effort — log but don't block the whole dashboard
+      if (usageRes.error) console.warn('[Admin] usage summary failed:', usageRes.error.message);
 
       setStats(statsRes.data as AdminStatsRpc);
       setUsage(usageRes.data as UsageSummary | null);

@@ -60,7 +60,7 @@ export default function HistoryScreen() {
 
   const renderItem = ({ item }: { item: Roast }) => (
     <RoastCard
-      roastText={item.selected_roast ?? item.roasts[0]}
+      roastText={item.selected_roast ?? item.roasts?.[0] ?? ''}
       personalityId={item.personality_id}
       timestamp={item.created_at}
       showActions

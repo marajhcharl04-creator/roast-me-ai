@@ -186,12 +186,18 @@ export default function ResetPasswordScreen() {
       setLocalError(error);
     } else {
       setSuccess(true);
-      // Brief delay then navigate to the app
-      setTimeout(() => {
-        router.replace('/(tabs)');
-      }, 1500);
+      // Brief delay then navigate to the app.
+      // useEffect handles the actual navigation so it can be cleaned up if
+      // the component unmounts before the timer fires.
     }
   };
+
+  // Navigate after showing success state briefly
+  useEffect(() => {
+    if (!success) return;
+    const t = setTimeout(() => router.replace('/(tabs)'), 1500);
+    return () => clearTimeout(t);
+  }, [success]);
 
   // ── Success state ────────────────────────────────────────────────────────
   if (success) {

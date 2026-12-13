@@ -25,6 +25,42 @@ function msg(err: unknown): string {
   return 'An unexpected error occurred';
 }
 
+/**
+ * Safely extract a user-facing error string from whatever the edge function
+ * (or Supabase's own platform layer) puts in the `error` field of a failed
+ * HTTP response body.
+ *
+ * Formats encountered in practice:
+ *   • Our function:          { "error": "some message" }          → string
+ *   • Supabase platform:     { "error": { "message": "...", "code": "..." } } → object
+ *   • Supabase platform:     { "error": "Server error" }          → string
+ *   • No error field / null: {}                                   → use fallback
+ *   • Array or other:        { "error": [...] }                   → use fallback
+ *
+ * Never passes raw objects to Error() (which would produce "[object Object]").
+ */
+function parseErrorBody(errorField: unknown, fallback: string): string {
+  if (typeof errorField === 'string' && errorField.length > 0) {
+    return errorField;
+  }
+  if (
+    errorField !== null &&
+    typeof errorField === 'object' &&
+    !Array.isArray(errorField) &&
+    'message' in errorField
+  ) {
+    const m = (errorField as { message: unknown }).message;
+    if (typeof m === 'string' && m.length > 0) {
+      return m;
+    }
+  }
+  // Unexpected shape — log in dev so we can diagnose new platform error formats.
+  if (__DEV__ && errorField !== undefined && errorField !== null) {
+    console.warn('[Roast] Unexpected error field shape:', JSON.stringify(errorField));
+  }
+  return fallback;
+}
+
 export const useRoastStore = create<RoastState>((set, get) => ({
   roasts: [],
   currentRoast: null,
@@ -53,7 +89,7 @@ export const useRoastStore = create<RoastState>((set, get) => ({
       const body: {
         roasts?: string[];
         roast_id?: string;
-        error?: string;
+        error?: unknown;   // unknown — Supabase's platform layer can return an object here
         code?: string;
         required?: number;
         balance?: number;
@@ -62,13 +98,15 @@ export const useRoastStore = create<RoastState>((set, get) => ({
       if (response.status === 402) {
         // Structured insufficient-credits response from the Edge Function
         return {
-          error: body.error ?? 'Not enough credits.',
+          error: parseErrorBody(body.error, 'Not enough credits.'),
           code: 'insufficient_credits',
         };
       }
 
       if (!response.ok) {
-        throw new Error(body.error ?? `Roast generation failed (${response.status})`);
+        throw new Error(
+          parseErrorBody(body.error, `Roast generation failed (${response.status})`)
+        );
       }
       return { error: null, roasts: body.roasts, roast_id: body.roast_id };
     } catch (err) {

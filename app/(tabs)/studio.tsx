@@ -12,13 +12,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import * as ImageManipulator from 'expo-image-manipulator';
+import { optimiseImage } from '@/lib/imageOptimiser';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
 import { useRoast } from '@/hooks/useRoast';
 import { supabase } from '@/lib/supabase';
-import { ROAST_PERSONALITIES, ROAST_COSTS, MAX_IMAGE_SIZE_BYTES, ALLOWED_IMAGE_TYPES } from '@/lib/constants';
+import { ROAST_PERSONALITIES, ROAST_COSTS } from '@/lib/constants';
+import { shareRoastText, generateCaption } from '@/lib/sharing';
 import CreditBadge from '@/components/CreditBadge';
 import PersonalityCard from '@/components/PersonalityCard';
 import UpgradeBanner from '@/components/UpgradeBanner';
@@ -42,6 +43,7 @@ export default function StudioScreen() {
   const [selectedRoast, setSelectedRoast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [processing, setProcessing] = useState(false);
 
   const isGuest = !user;
 
@@ -53,8 +55,9 @@ export default function StudioScreen() {
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
-      quality: 0.7,
+      allowsEditing: false,
+      quality: 1,
+      exif: false,
     });
     if (!result.canceled && result.assets[0]) {
       await processPickedImage(result.assets[0]);
@@ -68,8 +71,9 @@ export default function StudioScreen() {
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
-      quality: 0.7,
+      allowsEditing: false,
+      quality: 1,
+      exif: false,
     });
     if (!result.canceled && result.assets[0]) {
       await processPickedImage(result.assets[0]);
@@ -78,35 +82,16 @@ export default function StudioScreen() {
 
   const processPickedImage = async (asset: ImagePicker.ImagePickerAsset) => {
     setError(null);
-    if (asset.fileSize && asset.fileSize > MAX_IMAGE_SIZE_BYTES) {
-      setError(`Image too large. Maximum size is 5MB. Your image is ${(asset.fileSize / 1024 / 1024).toFixed(1)}MB.`);
-      return;
-    }
-
-    // P2-3: Normalise the image to JPEG via expo-image-manipulator.
-    // This handles Android camera URIs that have no file extension and
-    // content:// URIs where the extension cannot be inferred. The result
-    // always has a known MIME type (image/jpeg) and a .jpg URI.
+    setProcessing(true);
     try {
-      const result = await ImageManipulator.manipulateAsync(
-        asset.uri,
-        [], // no transforms — just normalise format
-        { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG }
-      );
-      setImageUri(result.uri);
-    } catch {
-      // Fall back to original URI if manipulation fails (unlikely)
-      const ext = asset.uri.split('.').pop()?.toLowerCase() ?? '';
-      const mimeMap: Record<string, string> = {
-        jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png',
-        webp: 'image/webp', heic: 'image/heic',
-      };
-      const mime = mimeMap[ext];
-      if (!mime || !ALLOWED_IMAGE_TYPES.includes(mime)) {
-        setError('Unsupported image format. Please use JPEG, PNG, WebP, or HEIC.');
+      const result = await optimiseImage(asset);
+      if (!result.ok) {
+        setError(result.error);
         return;
       }
-      setImageUri(asset.uri);
+      setImageUri(result.image.uri);
+    } finally {
+      setProcessing(false);
     }
   };
 
@@ -179,13 +164,57 @@ export default function StudioScreen() {
         imagePath = slot.path;
 
         // Step 2 — Upload using the path returned by the RPC.
-        // The normalised URI from ImageManipulator is always JPEG.
+        //
+        // WHY Uint8Array, not Blob:
+        // @supabase/storage-js wraps a Blob in FormData and ignores the
+        // contentType option entirely (uses blob.type instead). On Android,
+        // fetch(file://).blob() returns a Blob whose .type is '' or 'text/plain',
+        // causing Supabase Storage to reject the upload with
+        // "MIME type text/plain is not supported".
+        // Uploading a Uint8Array takes the non-FormData branch where
+        // headers['content-type'] = options.contentType IS applied correctly.
+        //
+        // Platform strategy:
+        //   Native (Android/iOS): expo-file-system readAsStringAsync(base64)
+        //     → atob → Uint8Array. Avoids the native-bridge Blob type problem.
+        //   Web: fetch(blob:URI).arrayBuffer() → Uint8Array.
+        //     The blob: URI from expo-image-manipulator on web carries the
+        //     correct type, and arrayBuffer() avoids the FormData branch.
+        let uploadBody: Uint8Array;
+        try {
+          const { Platform } = await import('react-native');
+          if (Platform.OS === 'web') {
+            const response = await fetch(imageUri);
+            uploadBody = new Uint8Array(await response.arrayBuffer());
+          } else {
+            const FileSystem = await import('expo-file-system');
+            const base64 = await FileSystem.readAsStringAsync(imageUri, {
+              encoding: FileSystem.EncodingType.Base64,
+            });
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+              bytes[i] = binary.charCodeAt(i);
+            }
+            uploadBody = bytes;
+          }
+        } catch (fetchErr) {
+          if (__DEV__) {
+            console.error('[Studio] image file read failed:', fetchErr);
+          }
+          throw new Error('Could not read image file for upload.');
+        }
+
+        if (uploadBody.byteLength > 5 * 1024 * 1024) {
+          throw new Error('Image is too large to upload. Please choose a different photo.');
+        }
+
         const { error: uploadErr } = await supabase.storage
           .from('roast-images')
-          .upload(imagePath, {
-            uri: imageUri,
+          .upload(imagePath, uploadBody, {
             contentType: 'image/jpeg',
-          } as never, { upsert: false });
+            upsert: false,
+          });
         if (uploadErr) throw uploadErr;
       } catch (err) {
         setUploading(false);
@@ -341,7 +370,7 @@ export default function StudioScreen() {
                 </TouchableOpacity>
               </View>
             )}
-            <Text style={styles.uploadHint}>Max 5MB · JPEG, PNG, WebP, HEIC</Text>
+            <Text style={styles.uploadHint}>Max 15MB · JPEG, PNG, WebP, HEIC · Auto-optimised</Text>
           </View>
         )}
 
@@ -411,13 +440,18 @@ export default function StudioScreen() {
 
         {/* Generate button */}
         <TouchableOpacity
-          style={[styles.generateBtn, (generating || uploading || isGuest) && styles.generateBtnDisabled]}
+          style={[styles.generateBtn, (generating || uploading || processing || isGuest) && styles.generateBtnDisabled]}
           onPress={handleGenerate}
-          disabled={generating || uploading}
+          disabled={generating || uploading || processing}
           accessibilityRole="button"
           accessibilityLabel="Generate roast"
         >
-          {uploading ? (
+          {processing ? (
+            <>
+              <ActivityIndicator color="#FFFFFF" size="small" />
+              <Text style={styles.generateBtnText}> Optimising…</Text>
+            </>
+          ) : uploading ? (
             <>
               <ActivityIndicator color="#FFFFFF" size="small" />
               <Text style={styles.generateBtnText}> Uploading…</Text>
@@ -469,6 +503,15 @@ export default function StudioScreen() {
                   }
                 >
                   <Text style={styles.actionBtnText}>🎴 Create Card</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.actionBtn}
+                  onPress={async () => {
+                    const caption = generateCaption(selectedPersonality.name, selectedRoast);
+                    await shareRoastText(caption);
+                  }}
+                >
+                  <Text style={styles.actionBtnText}>📤 Share Text</Text>
                 </TouchableOpacity>
               </View>
             )}

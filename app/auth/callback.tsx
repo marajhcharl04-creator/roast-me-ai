@@ -39,13 +39,17 @@ export default function AuthCallbackScreen() {
 
     if (code) {
       // PKCE — exchange the code explicitly
-      supabase.auth.exchangeCodeForSession(code).then(({ error }) => {
-        if (error) {
+      supabase.auth.exchangeCodeForSession(code)
+        .then(({ error }) => {
+          if (error) {
+            setError('Authentication failed. Please try again.');
+          } else {
+            router.replace('/(tabs)');
+          }
+        })
+        .catch(() => {
           setError('Authentication failed. Please try again.');
-        } else {
-          router.replace('/(tabs)');
-        }
-      });
+        });
     } else {
       // Implicit / hash flow — Supabase processes the hash automatically.
       // Poll the session briefly; if detectSessionInUrl handled it already

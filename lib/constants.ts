@@ -78,6 +78,8 @@ export const ROAST_COSTS = {
 } as const;
 
 // ─── Upload limits ────────────────────────────────────────────────────────────
+// MAX_IMAGE_SIZE_BYTES is the Supabase Storage bucket limit (5 MB).
+// The pre-processing input cap (15 MB) is enforced inside imageOptimiser.ts.
 export const MAX_IMAGE_SIZE_MB = 5;
 export const MAX_IMAGE_SIZE_BYTES = MAX_IMAGE_SIZE_MB * 1024 * 1024;
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
@@ -85,7 +87,7 @@ export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'im
 // ─── Pricing ─────────────────────────────────────────────────────────────────
 // Base price in USD. When RevenueCat / app-store billing is active, use the
 // localised price returned by the billing provider for the user's region.
-export const PRO_PRICE_USD = 5.99;
+export const PRO_PRICE_USD = 1.99;
 /** @deprecated Use PRO_PRICE_USD. Kept only for the admin revenue estimate until billing is live. */
 export const PRO_PRICE_ZAR = 49; // legacy — remove after billing phase
 
