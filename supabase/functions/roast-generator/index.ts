@@ -471,7 +471,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           content: [
             {
               type: 'text',
-              text: 'Look at this image (a photo the user uploaded of themselves or something they want roasted) and write 5 funny roasts about it. Roast the vibes, the choices, the aesthetics — do NOT identify or name any person, do NOT comment on protected characteristics.',
+              text: 'The user voluntarily supplied this image and explicitly requested playful comedy roasts in the Roast Me AI spirit — sharp, funny and good-natured. Write exactly 5 roasts about observable scene details only: styling, outfit choices, accessories, poses, props, backgrounds and aesthetic decisions. Keep every roast genuinely funny, clever and entertaining — roast the choices, never the person. Do NOT target identity or body characteristics, do NOT mention race, religion, gender identity, disability or any other protected characteristic, and do NOT name or identify any person. Respond ONLY with a JSON object of the form {"roasts": ["...", "...", "...", "...", "..."]} containing exactly five complete roast strings.',
             },
             {
               type: 'image_url',
