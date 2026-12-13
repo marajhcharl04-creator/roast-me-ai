@@ -206,21 +206,61 @@ async function callOpenAI(
     }
 
     const data = await res.json();
-    const raw: string = data.choices?.[0]?.message?.content ?? '';
+    const choice = data.choices?.[0];
+    const raw: string = choice?.message?.content ?? '';
     const totalTokens: number = data.usage?.total_tokens ?? 0;
 
-    // Parse — model is instructed to reply with a JSON array (possibly
-    // wrapped in an object like {"roasts": [...]})
+    // ── OpenAI completion signals ─────────────────────────────────────────────
+    // finish_reason = 'content_filter' → OpenAI moderation blocked the output.
+    // message.refusal                → the model itself declined (JSON mode).
+    // Diagnostic log carries only signal metadata — never raw model output,
+    // image data, prompts, tokens or keys.
+    const finishReason: string | null = choice?.finish_reason ?? null;
+    const refusalPresent: boolean = typeof choice?.message?.refusal === 'string'
+      && choice.message.refusal.length > 0;
+    const usableContentReturned: boolean = typeof raw === 'string' && raw.trim().length > 0;
+    if (finishReason !== null || refusalPresent) {
+      console.warn('[roast-generator] openai completion signal:', {
+        finish_reason: finishReason,
+        refusal_present: refusalPresent,
+        usable_content_returned: usableContentReturned,
+        content_length: raw.length,
+      });
+    }
+
+    // Genuine OpenAI content-policy refusal — distinct from our own safety
+    // filter and from an empty/malformed response. Surfaced as a clear,
+    // safety-related error.
+    if (finishReason === 'content_filter' || refusalPresent) {
+      throw new Error(
+        'OpenAI could not generate a roast for this image under its content policy. Please try a different photo.'
+      );
+    }
+
+    // ── Parse — model replies in JSON (array, or wrapped like {"roasts":[…]}) ─
+    // Empty arrays are NOT accepted as roast lists: [].every(...) is vacuously
+    // true, which previously let {"roasts":[]} masquerade as a valid result.
+    // A usable array must contain at least one non-empty string.
+    const isNonEmptyString = (v: unknown): v is string =>
+      typeof v === 'string' && v.trim().length > 0;
+    const isUsableRoastArray = (v: unknown): v is string[] =>
+      Array.isArray(v) && v.some(isNonEmptyString);
+
     let roasts: string[] = [];
+    let parsedShape: 'array' | 'object' | 'unparsed' = 'unparsed';
     try {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        roasts = parsed as string[];
+        parsedShape = 'array';
+        if (isUsableRoastArray(parsed)) {
+          roasts = parsed.filter(isNonEmptyString);
+        }
       } else if (parsed && typeof parsed === 'object') {
-        const firstArray = Object.values(parsed).find(
-          (v) => Array.isArray(v) && v.every((x) => typeof x === 'string')
-        );
-        roasts = (firstArray as string[]) ?? [];
+        parsedShape = 'object';
+        const firstArray = Object.values(parsed).find(isUsableRoastArray);
+        if (firstArray) {
+          roasts = firstArray.filter(isNonEmptyString);
+        }
       }
     } catch {
       // Fallback: split lines
@@ -230,13 +270,29 @@ async function callOpenAI(
         .filter((l) => l.length > 10);
     }
 
-    // Safety: filter anything that slipped past instructions
-    roasts = roasts.filter((r) => typeof r === 'string' && passesSafetyFilter(r));
+    // Safety: filter anything that slipped past instructions (unchanged rule).
+    const candidates = roasts.filter((r) => typeof r === 'string' && r.trim().length > 0);
+    const safeRoasts = candidates.filter((r) => passesSafetyFilter(r));
 
-    if (roasts.length === 0) {
-      throw new Error('Generated roasts failed safety filter. Try again.');
+    if (safeRoasts.length === 0) {
+      if (candidates.length > 0) {
+        // Roast candidates existed but every one was removed by the
+        // existing safety filter — keep the original error meaning.
+        throw new Error('Generated roasts failed safety filter. Try again.');
+      }
+      // Empty or malformed model response (no candidates at all).
+      console.warn('[roast-generator] no usable roasts parsed:', {
+        parsed_shape: parsedShape,
+        finish_reason: finishReason,
+        refusal_present: refusalPresent,
+        usable_content_returned: usableContentReturned,
+        content_length: raw.length,
+      });
+      throw new Error(
+        'The roast model returned no usable roasts for this image. Try a different photo.'
+      );
     }
-    return { roasts: roasts.slice(0, 5), totalTokens };
+    return { roasts: safeRoasts.slice(0, 5), totalTokens };
   } finally {
     clearTimeout(timeout);
   }
