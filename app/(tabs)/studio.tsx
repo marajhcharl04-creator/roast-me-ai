@@ -187,7 +187,7 @@ export default function StudioScreen() {
             const response = await fetch(imageUri);
             uploadBody = new Uint8Array(await response.arrayBuffer());
           } else {
-            const FileSystem = await import('expo-file-system');
+            const FileSystem = await import('expo-file-system/legacy');
             const base64 = await FileSystem.readAsStringAsync(imageUri, {
               encoding: FileSystem.EncodingType.Base64,
             });
