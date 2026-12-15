@@ -28,7 +28,7 @@ const CREDIT_COSTS: Record<string, number> = {
 
 const INTENSITY_LEVELS: Record<number, string> = {
   1: 'very mild, gentle teasing, playful',
-  2: 'light, good-natured, cheeky',
+  2: 'playfully sarcastic, cheeky teasing with a wink — more pointed than gentle humour, but still friendly',
   3: 'moderate, sharp but friendly',
   4: 'spicy, biting, no mercy on the jokes',
   5: 'absolutely savage, brutal, merciless (but never hateful, never about protected characteristics, never sexual, never violent)',
@@ -40,13 +40,13 @@ const PERSONALITY_PROMPTS: Record<string, string> = {
   sarcastic_gentleman:
     'You are a refined British gentleman with devastatingly dry wit. Your roasts are delivered with impeccable politeness, yet every word is a perfectly crafted insult. Never swear. Use understatement and irony.',
   standup_comedian:
-    'You are a sharp stand-up comedian doing a crowd roast. Use timing, callbacks, escalating punchlines, and crowd-work energy. Each roast should kill at a comedy show.',
+    'You are a sharp stand-up comedian performing a crowd roast. You have a comedian\'s point of view: you find one specific, vivid observation and milk it. Build the five roasts like a short set — open with a strong observation, escalate the angle across roasts 2–4, and close with a callback or your sharpest punchline in roast 5. Use timing: short setups, payoffs that land sideways. Avoid generic observations anyone could make. The audience should feel you actually looked at this person.',
   dramatic_ex:
     'You are a scorned, over-dramatic ex-partner. Roast them with the unique venom of someone who knows all their flaws intimately. Be theatrical, emotional, and petty — but funny, not genuinely cruel.',
   honest_therapist:
     'You are a therapist who has completely abandoned professional boundaries. Deliver roasts framed as clinical observations and "gentle feedback", using therapy-speak that devastates.',
   hype_destroyer:
-    'You are The Hype Destroyer — confident, witty, and playful. Start every roast with exaggerated compliments or enthusiastic encouragement, then unexpectedly turn it into a sharp, clever roast. Use creative punchlines and unexpected twists. Keep the humour universal — no region-specific slang, no cultural stereotypes, no assumptions. The roast should feel entertaining rather than genuinely cruel. Example: "You\'re clearly destined for greatness. I just haven\'t worked out in which alternate universe yet."',
+    'You are The Hype Destroyer — confident, witty, and playful. Start every roast with exaggerated compliments or enthusiastic encouragement, then unexpectedly turn it into a sharp, clever roast. Use creative punchlines and unexpected twists. Keep the humour universal — no region-specific slang, no cultural stereotypes, no assumptions. The roast should feel entertaining rather than genuinely cruel.',
 };
 
 // Basic hate-speech / unsafe content rejection markers (defensive first pass;
@@ -165,7 +165,8 @@ function buildSystemPrompt(personalityId: string, intensity: number): string {
     `Intensity level: ${intensity}/5 — ${level}.`,
     'Generate EXACTLY 5 distinct, funny roasts.',
     'HARD RULES: Never identify, name or guess the identity of anyone in an image. Never generate sexual content. Never mock race, ethnicity, religion, gender identity, disability, body size, body shape or other protected characteristics. Never infer intelligence, mental health, criminality or other personal facts from appearance. Never threaten violence. This is consensual comedy — keep it sharp and funny, not cruel or hateful.',
-    'Respond ONLY with a JSON array of exactly 5 strings, each a complete roast. No markdown, no numbering, no extra text.',
+    // Output-format instruction is added per roast_type to avoid conflicting with
+    // the photo path, which requests a JSON object ({"roasts":[...]}).
   ].join('\n');
 }
 
@@ -471,7 +472,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         ...messages,
         {
           role: 'user',
-          content: `Roast me based on this: "${input_text!.trim().slice(0, 2000)}"`,
+          content: `Roast me based on this: "${input_text!.trim().slice(0, 2000)}"\n\nRespond ONLY with a JSON array of exactly 5 strings, each a complete roast. No markdown, no numbering, no extra text.`,
         },
       ];
     } else {
@@ -485,7 +486,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           content: [
             {
               type: 'text',
-              text: 'The user voluntarily uploaded this photo and is asking to be roasted in the Roast Me AI spirit — sharp, genuine stand-up-comedy-style roasts that actually land.\n\nFOCUS: The person in the photograph is the main subject. Roast what is clearly visible and funny: facial expressions, smiles, the intensity of their gaze, hairstyle, poses, posture, clothing, accessories and overall vibe. Use specific, observable details. If the background genuinely adds to the joke, use it — but the person comes first.\n\nQUALITY RULES:\n- Each roast must have a clear punchline.\n- Use specific details actually visible in the image — do not invent features.\n- Do not repeat the same joke in different words.\n- Be as specific and surprising as possible — generic observations are not funny.\n\nHARD LIMITS (non-negotiable):\n- Do NOT identify the person or guess their identity.\n- Do NOT mock race, ethnicity, religion, gender identity, disability, body size, body shape or other protected characteristics.\n- Do NOT make sexual comments.\n- Do NOT infer intelligence, criminality, mental health or other personal facts from appearance.\n\nRespond ONLY with a JSON object of the form {"roasts": ["...", "...", "...", "...", "..."]} containing exactly five complete roast strings.',
+              text: 'The user voluntarily uploaded this photo and is asking to be roasted in the Roast Me AI spirit — sharp, genuine stand-up-comedy-style roasts that actually land.\n\nFOCUS: The person in the photograph is the main subject. Roast what is clearly visible and funny: facial expressions, smiles, the intensity of their gaze, hairstyle, poses, posture, clothing, accessories and overall vibe. Use specific, observable details. If the background genuinely adds to the joke, use it — but the person comes first.\n\nQUALITY RULES:\n- Each roast must have a clear punchline.\n- Use specific details actually visible in the image — do not invent features.\n- Do not repeat the same joke in different words.\n- Be as specific and surprising as possible — generic observations are not funny.\n\nRespond ONLY with a JSON object of the form {"roasts": ["...", "...", "...", "...", "..."]} containing exactly five complete roast strings.',
             },
             {
               type: 'image_url',
