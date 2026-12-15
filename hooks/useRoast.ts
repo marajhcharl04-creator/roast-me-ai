@@ -104,15 +104,27 @@ export const useRoastStore = create<RoastState>((set, get) => ({
       }
 
       if (!response.ok) {
-        throw new Error(
+        // Attach any structured code from the Edge Function so callers can
+        // route behaviour (e.g. image_policy_refusal fallback) without
+        // string-matching error messages.
+        const parsedCode = typeof body.code === 'string' && body.code.length > 0
+          ? body.code
+          : undefined;
+        const err = new Error(
           parseErrorBody(body.error, `Roast generation failed (${response.status})`)
-        );
+        ) as Error & { code?: string };
+        if (parsedCode) err.code = parsedCode;
+        throw err;
       }
       return { error: null, roasts: body.roasts, roast_id: body.roast_id };
     } catch (err) {
       const m = msg(err);
       set({ error: m });
-      return { error: m };
+      const errCode =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      return errCode ? { error: m, code: errCode } : { error: m };
     } finally {
       set({ generating: false });
     }

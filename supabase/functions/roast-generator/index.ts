@@ -240,8 +240,11 @@ async function callOpenAI(
     // filter and from an empty/malformed response. Surfaced as a clear,
     // safety-related error.
     if (finishReason === 'content_filter' || refusalPresent) {
-      throw new Error(
-        'OpenAI could not generate a roast for this image under its content policy. Please try a different photo.'
+      throw Object.assign(
+        new Error(
+          'OpenAI could not generate a roast for this image under its content policy. Please try a different photo.'
+        ),
+        { code: 'image_policy_refusal' as const }
       );
     }
 
@@ -296,8 +299,11 @@ async function callOpenAI(
         usable_content_returned: usableContentReturned,
         content_length: raw.length,
       });
-      throw new Error(
-        'The roast model returned no usable roasts for this image. Try a different photo.'
+      throw Object.assign(
+        new Error(
+          'The roast model returned no usable roasts for this image. Try a different photo.'
+        ),
+        { code: 'empty_image_response' as const }
       );
     }
     return { roasts: safeRoasts.slice(0, 5), totalTokens };
@@ -563,6 +569,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json({ error: 'Roast generation timed out. Please try again.' }, 504);
     }
     const message = err instanceof Error ? err.message : String(err);
+    // Propagate structured codes from classified failures so the client can
+    // route behaviour (e.g. selfie-description fallback) without string-matching.
+    const errCode = (err as { code?: unknown } | null)?.code;
+    if (typeof errCode === 'string' && errCode.length > 0) {
+      return json({ error: message, code: errCode }, 500);
+    }
     return json({ error: message }, 500);
   }
 });

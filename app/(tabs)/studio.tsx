@@ -44,6 +44,9 @@ export default function StudioScreen() {
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [processing, setProcessing] = useState(false);
+  // True after an image_policy_refusal — switches the text section into the
+  // "describe your look instead" fallback presentation.
+  const [selfieFallback, setSelfieFallback] = useState(false);
 
   const isGuest = !user;
 
@@ -90,6 +93,7 @@ export default function StudioScreen() {
         return;
       }
       setImageUri(result.image.uri);
+      setSelfieFallback(false);
     } finally {
       setProcessing(false);
     }
@@ -107,6 +111,7 @@ export default function StudioScreen() {
     setGeneratedRoasts([]);
     setSelectedRoast(null);
     setCurrentRoastId(null);
+    setSelfieFallback(false);
 
     const cost = mode === 'photo' ? ROAST_COSTS.photo : ROAST_COSTS.text;
 
@@ -259,12 +264,16 @@ export default function StudioScreen() {
 
       // P5-4: route on the structured code, not string-matching.
       // 'insufficient_credits' → paywall for free users, credit info for Pro.
+      // 'image_policy_refusal' → show fallback action (describe your look).
       if (result.code === 'insufficient_credits') {
         if (!isPro) {
           router.push('/paywall');
         } else {
           setError('Not enough credits. Your Pro credits will reset on the 1st of next month.');
         }
+      } else if (result.code === 'image_policy_refusal') {
+        setError(result.error);
+        setSelfieFallback(true);
       } else {
         setError(result.error);
       }
@@ -311,7 +320,7 @@ export default function StudioScreen() {
         <View style={styles.modeRow}>
           <TouchableOpacity
             style={[styles.modeBtn, mode === 'photo' && styles.modeBtnActive]}
-            onPress={() => { setMode('photo'); setGeneratedRoasts([]); setError(null); }}
+            onPress={() => { setMode('photo'); setGeneratedRoasts([]); setError(null); setSelfieFallback(false); }}
             accessibilityRole="button"
             accessibilityState={{ selected: mode === 'photo' }}
           >
@@ -324,7 +333,7 @@ export default function StudioScreen() {
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.modeBtn, mode === 'text' && styles.modeBtnActive]}
-            onPress={() => { setMode('text'); setGeneratedRoasts([]); setError(null); }}
+            onPress={() => { setMode('text'); setGeneratedRoasts([]); setError(null); setSelfieFallback(false); }}
             accessibilityRole="button"
             accessibilityState={{ selected: mode === 'text' }}
           >
@@ -382,9 +391,21 @@ export default function StudioScreen() {
         {mode === 'text' && (
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>What should we roast?</Text>
+            {selfieFallback && (
+              <View style={styles.fallbackBanner}>
+                <Text style={styles.fallbackBannerText}>
+                  Selfie roast unavailable — describe your look instead and we'll
+                  roast the choices, not the face.
+                </Text>
+              </View>
+            )}
             <TextInput
               style={styles.textArea}
-              placeholder="Describe yourself, a situation, or someone who gave you permission to get roasted..."
+              placeholder={
+                selfieFallback
+                  ? 'Describe what you want roasted — your outfit, accessories, pose, fashion choices or overall style.'
+                  : 'Describe yourself, a situation, or someone who gave you permission to get roasted...'
+              }
               placeholderTextColor="#9CA3AF"
               value={inputText}
               onChangeText={setInputText}
@@ -440,6 +461,27 @@ export default function StudioScreen() {
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{error}</Text>
           </View>
+        )}
+
+        {/* Selfie refusal fallback action — never auto-submits */}
+        {selfieFallback && (
+          <TouchableOpacity
+            style={styles.fallbackBtn}
+            onPress={() => {
+              setImageUri(null);
+              setGeneratedRoasts([]);
+              setSelectedRoast(null);
+              setCurrentRoastId(null);
+              setError(null);
+              setInputText('');
+              setMode('text');
+              // selectedPersonality and intensity are intentionally preserved.
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Describe your look instead"
+          >
+            <Text style={styles.fallbackBtnText}>✍️ Describe your look instead</Text>
+          </TouchableOpacity>
         )}
 
         {/* Generate button */}
@@ -634,6 +676,23 @@ const styles = StyleSheet.create({
     borderLeftColor: '#FF4444',
   },
   errorText: { color: '#FF8888', fontSize: 14 },
+  fallbackBanner: {
+    backgroundColor: '#2A1A0E',
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#FF6B2B',
+  },
+  fallbackBannerText: { color: '#FFB08A', fontSize: 12, lineHeight: 17 },
+  fallbackBtn: {
+    backgroundColor: '#8B5CF6',
+    borderRadius: 10,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  fallbackBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 15 },
   generateBtn: {
     backgroundColor: '#FF6B2B',
     borderRadius: 14,
