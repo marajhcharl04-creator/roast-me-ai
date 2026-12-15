@@ -169,10 +169,16 @@ function buildSystemPrompt(personalityId: string, intensity: number): string {
   ].join('\n');
 }
 
+interface OpenAIRequestMeta {
+  personality_id: string;
+  intensity: number;
+}
+
 async function callOpenAI(
   model: string,
   messages: OpenAIMessage[],
-  isRetry: boolean
+  isRetry: boolean,
+  requestMeta: OpenAIRequestMeta
 ): Promise<{ roasts: string[]; totalTokens: number }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25_000);
@@ -197,7 +203,7 @@ async function callOpenAI(
     if (res.status === 429 && !isRetry) {
       // Retry once on rate limit
       await new Promise((r) => setTimeout(r, 2000));
-      return callOpenAI(model, messages, true);
+      return callOpenAI(model, messages, true, requestMeta);
     }
 
     if (!res.ok) {
@@ -225,6 +231,8 @@ async function callOpenAI(
         refusal_present: refusalPresent,
         usable_content_returned: usableContentReturned,
         content_length: raw.length,
+        personality_id: requestMeta.personality_id,
+        intensity: requestMeta.intensity,
       });
     }
 
@@ -484,7 +492,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
       ];
     }
 
-    const { roasts, totalTokens } = await callOpenAI(model, messages, false);
+    const { roasts, totalTokens } = await callOpenAI(model, messages, false, {
+      personality_id,
+      intensity: intensityLevel,
+    });
 
     // ─── 5. Deduct credits (server-side, atomic) ─────────────────────────────
     const { error: deductErr } = await adminClient.rpc('deduct_credits', {

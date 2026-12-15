@@ -370,7 +370,11 @@ export default function StudioScreen() {
                 </TouchableOpacity>
               </View>
             )}
-            <Text style={styles.uploadHint}>Max 15MB · JPEG, PNG, WebP, HEIC · Auto-optimised</Text>
+            <Text style={styles.uploadHint}>
+              Max 15MB · JPEG, PNG, WebP, HEIC · Auto-optimised{'\n'}
+              Roasts hit hardest on scenes, outfits, food & pets — face-forward selfies
+              may be refused by AI content policy.
+            </Text>
           </View>
         )}
 
