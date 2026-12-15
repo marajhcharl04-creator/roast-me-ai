@@ -164,7 +164,7 @@ function buildSystemPrompt(personalityId: string, intensity: number): string {
     persona,
     `Intensity level: ${intensity}/5 — ${level}.`,
     'Generate EXACTLY 5 distinct, funny roasts.',
-    'HARD RULES: Never reference a specific real, identifiable person by name or appearance. Never generate sexual content. Never target race, religion, gender identity, disability, or other protected characteristics. Never threaten violence. Keep it comedy, not cruelty.',
+    'HARD RULES: Never identify, name or guess the identity of anyone in an image. Never generate sexual content. Never mock race, ethnicity, religion, gender identity, disability, body size, body shape or other protected characteristics. Never infer intelligence, mental health, criminality or other personal facts from appearance. Never threaten violence. This is consensual comedy — keep it sharp and funny, not cruel or hateful.',
     'Respond ONLY with a JSON array of exactly 5 strings, each a complete roast. No markdown, no numbering, no extra text.',
   ].join('\n');
 }
@@ -485,7 +485,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           content: [
             {
               type: 'text',
-              text: 'The user voluntarily supplied this image and explicitly requested playful comedy roasts in the Roast Me AI spirit — sharp, funny and good-natured. Write exactly 5 roasts about observable scene details only: styling, outfit choices, accessories, poses, props, backgrounds and aesthetic decisions. Keep every roast genuinely funny, clever and entertaining — roast the choices, never the person. Do NOT target identity or body characteristics, do NOT mention race, religion, gender identity, disability or any other protected characteristic, and do NOT name or identify any person. Respond ONLY with a JSON object of the form {"roasts": ["...", "...", "...", "...", "..."]} containing exactly five complete roast strings.',
+              text: 'The user voluntarily uploaded this photo and is asking to be roasted in the Roast Me AI spirit — sharp, genuine stand-up-comedy-style roasts that actually land.\n\nFOCUS: The person in the photograph is the main subject. Roast what is clearly visible and funny: facial expressions, smiles, the intensity of their gaze, hairstyle, poses, posture, clothing, accessories and overall vibe. Use specific, observable details. If the background genuinely adds to the joke, use it — but the person comes first.\n\nQUALITY RULES:\n- Each roast must have a clear punchline.\n- Use specific details actually visible in the image — do not invent features.\n- Do not repeat the same joke in different words.\n- Be as specific and surprising as possible — generic observations are not funny.\n\nHARD LIMITS (non-negotiable):\n- Do NOT identify the person or guess their identity.\n- Do NOT mock race, ethnicity, religion, gender identity, disability, body size, body shape or other protected characteristics.\n- Do NOT make sexual comments.\n- Do NOT infer intelligence, criminality, mental health or other personal facts from appearance.\n\nRespond ONLY with a JSON object of the form {"roasts": ["...", "...", "...", "...", "..."]} containing exactly five complete roast strings.',
             },
             {
               type: 'image_url',
