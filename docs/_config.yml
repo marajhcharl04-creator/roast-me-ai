@@ -1,0 +1,5 @@
+# GitHub Pages configuration for Roast Me AI docs
+# This file enables GitHub Pages to serve the docs/ directory.
+# To activate: go to GitHub repo Settings → Pages → Source → Deploy from branch → main → /docs
+
+theme: null   # No Jekyll theme — pure HTML

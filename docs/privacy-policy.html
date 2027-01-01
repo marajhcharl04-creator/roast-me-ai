@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Roast Me AI</title>
+  <style>
+    /* ── Reset & base ──────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --orange:  #FF6B2B;
+      --purple:  #8B5CF6;
+      --bg:      #0F0F0F;
+      --surface: #1A1A1A;
+      --border:  #2D2D2D;
+      --text:    #E5E7EB;
+      --muted:   #9CA3AF;
+      --white:   #FFFFFF;
+      --link:    #A78BFA;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+                   Helvetica, Arial, sans-serif;
+      font-size: 16px;
+      line-height: 1.7;
+    }
+
+    /* ── Layout ──────────────────────────────────────────────────── */
+    .wrap { max-width: 760px; margin: 0 auto; padding: 0 20px 80px; }
+
+    /* ── Header ──────────────────────────────────────────────────── */
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 32px 0 28px;
+      margin-bottom: 40px;
+    }
+
+    .logo-row { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+    .logo-emoji { font-size: 40px; line-height: 1; }
+    .logo-text { font-size: 26px; font-weight: 800; color: var(--white); letter-spacing: -0.5px; }
+    .logo-text span { color: var(--orange); }
+    header p { color: var(--muted); font-size: 14px; }
+
+    /* ── TOC ─────────────────────────────────────────────────────── */
+    .toc {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 22px 26px;
+      margin-bottom: 48px;
+    }
+    .toc h2 {
+      font-size: 14px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--orange); margin-bottom: 14px;
+    }
+    .toc ol { padding-left: 22px; }
+    .toc li { margin-bottom: 6px; }
+    .toc a { color: var(--link); text-decoration: none; font-size: 14px; }
+    .toc a:hover { text-decoration: underline; }
+
+    /* ── Sections ────────────────────────────────────────────────── */
+    section { margin-bottom: 52px; scroll-margin-top: 24px; }
+
+    h2 {
+      font-size: 21px; font-weight: 800; color: var(--white);
+      margin-bottom: 16px; padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    h3 { font-size: 16px; font-weight: 700; color: var(--orange); margin: 22px 0 10px; }
+
+    p { margin-bottom: 14px; }
+    ul, ol { padding-left: 22px; margin-bottom: 14px; }
+    li { margin-bottom: 6px; }
+    a { color: var(--link); text-decoration: underline; }
+
+    /* ── Highlight boxes ─────────────────────────────────────────── */
+    .note {
+      background: var(--surface);
+      border-left: 4px solid var(--purple);
+      border-radius: 0 8px 8px 0;
+      padding: 14px 18px;
+      margin: 16px 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    /* ── Data table ──────────────────────────────────────────────── */
+    .table-wrap { overflow-x: auto; margin: 16px 0 24px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th {
+      background: var(--surface); color: var(--muted); text-align: left;
+      font-weight: 600; padding: 10px 14px; border: 1px solid var(--border);
+    }
+    td { padding: 10px 14px; border: 1px solid var(--border); vertical-align: top; }
+    tr:nth-child(even) td { background: rgba(255,255,255,0.02); }
+
+    /* ── Footer ──────────────────────────────────────────────────── */
+    footer { border-top: 1px solid var(--border); padding-top: 28px; color: var(--muted); font-size: 13px; }
+    footer a { color: var(--link); }
+
+    /* ── Mobile ──────────────────────────────────────────────────── */
+    @media (max-width: 600px) {
+      .logo-text { font-size: 21px; }
+      h2 { font-size: 18px; }
+      .toc { padding: 16px 18px; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-row">
+      <span class="logo-emoji">🔥</span>
+      <span class="logo-text">Roast Me <span>AI</span></span>
+    </div>
+    <p>Privacy Policy &mdash; Effective date: 1 January 2027</p>
+  </header>
+
+  <!-- TOC -->
+  <nav class="toc" aria-label="Table of contents">
+    <h2>Contents</h2>
+    <ol>
+      <li><a href="#overview">Overview</a></li>
+      <li><a href="#information-collected">Information we collect</a></li>
+      <li><a href="#photos-and-text">Photos and text you submit</a></li>
+      <li><a href="#ai-processing">AI processing and third-party providers</a></li>
+      <li><a href="#subscriptions">Subscriptions and payments</a></li>
+      <li><a href="#storage-security">Data storage and security</a></li>
+      <li><a href="#retention">Data retention</a></li>
+      <li><a href="#deletion">Account and data deletion</a></li>
+      <li><a href="#childrens-privacy">Children&rsquo;s privacy</a></li>
+      <li><a href="#international">International data processing</a></li>
+      <li><a href="#your-rights">Your privacy rights</a></li>
+      <li><a href="#changes">Changes to this policy</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ol>
+  </nav>
+
+  <!-- 1. Overview -->
+  <section id="overview">
+    <h2>1. Overview</h2>
+    <p>
+      Roast Me AI is an Android comedy app that generates AI-powered roasts from text you
+      submit or photos you upload, and provides daily jokes, news-based comedy, and social
+      Roast Battles. It is published by <strong>Charl Marajh</strong> (&ldquo;we&rdquo;,
+      &ldquo;us&rdquo;, &ldquo;our&rdquo;), an individual developer, and is available on Google Play.
+    </p>
+    <p>
+      This policy explains what personal information we collect, how we use it, who we share
+      it with, how long we keep it, and what controls you have. By using Roast Me AI you
+      agree to the practices described here.
+    </p>
+    <p>
+      <strong>Package name:</strong> <code>com.roastmeai.app</code><br>
+      <strong>Privacy contact:</strong>
+      <a href="mailto:support@roastmeai.app">support@roastmeai.app</a>
+    </p>
+  </section>
+
+  <!-- 2. Information we collect -->
+  <section id="information-collected">
+    <h2>2. Information we collect</h2>
+
+    <h3>Information you provide directly</h3>
+    <ul>
+      <li>
+        <strong>Email address</strong> &mdash; required to create an account using
+        email and password registration.
+      </li>
+      <li>
+        <strong>Password</strong> &mdash; stored in hashed form by our authentication
+        provider, Supabase. We never receive or store your plain-text password.
+      </li>
+      <li>
+        <strong>Username and display name</strong> &mdash; chosen during registration.
+        Usernames are visible to other users (for example, in Roast Battles).
+      </li>
+      <li>
+        <strong>Google account identity</strong> &mdash; if you choose to sign in with
+        Google, your Google account email address and user identifier are processed by
+        Supabase&rsquo;s authentication service. The app sends only a temporary
+        cryptographic token to Supabase; Supabase validates it and creates or updates
+        your account.
+      </li>
+      <li>
+        <strong>Text you submit for roasting</strong> &mdash; the text you type when
+        requesting a text roast. This may contain personal information about yourself or
+        others. See <a href="#photos-and-text">Section 3</a>.
+      </li>
+      <li>
+        <strong>Photos you upload</strong> &mdash; images you select from your device
+        for photo roasting. Photos may contain your face, the faces of others, or other
+        identifying information you choose to include. See <a href="#photos-and-text">Section 3</a>.
+      </li>
+      <li>
+        <strong>Roast Battle content</strong> &mdash; the opening roast and counter-roast
+        text you write when creating or accepting a battle. Once a battle is accepted,
+        this text is visible to all users of the app for the purpose of voting.
+      </li>
+      <li>
+        <strong>Content reports</strong> &mdash; if you report a roast or user, your
+        user identifier and the reason you provided are stored.
+      </li>
+      <li>
+        <strong>Referral codes</strong> &mdash; if you enter a referral code at sign-up,
+        we record the association between your account and the referring account.
+      </li>
+    </ul>
+
+    <h3>Information generated when you use the app</h3>
+    <ul>
+      <li>
+        <strong>AI-generated roast text</strong> &mdash; the comedy output created by our
+        AI after you initiate a roast, stored in your account history so you can return
+        to it.
+      </li>
+      <li>
+        <strong>Daily Jokes usage counters</strong> &mdash; per-user records of how many
+        jokes you have viewed each day, used to enforce daily limits.
+      </li>
+      <li>
+        <strong>Headline Roast history</strong> &mdash; per-user records of which
+        AI-generated news-based jokes you have generated, stored so the app can display
+        them without regenerating.
+      </li>
+      <li>
+        <strong>Credit and subscription records</strong> &mdash; your credit balance,
+        subscription tier, and related state are stored to enforce entitlements and
+        display accurate information in the app.
+      </li>
+      <li>
+        <strong>Subscription purchase history</strong> &mdash; Purchase history events
+        related to your subscription are collected through our billing provider,
+        RevenueCat, to maintain your subscription access and credit entitlements.
+      </li>
+      <li>
+        <strong>Usage records</strong> &mdash; server-side logs of each roast generation
+        including AI model used, token count, and estimated processing cost. These contain
+        no roast text or photo content.
+      </li>
+    </ul>
+
+    <h3>Information we do <em>not</em> collect</h3>
+    <ul>
+      <li>
+        We do not use analytics, advertising, or user-tracking SDKs. The app contains no
+        integration with services such as Firebase Analytics, Google Ads, Sentry, Amplitude,
+        Mixpanel, Meta Pixel, or similar tools.
+      </li>
+      <li>
+        We do not directly collect device advertising identifiers, location data, or
+        contacts. Third-party providers may collect certain device-level information for
+        their own purposes; see <a href="#ai-processing">Section 4</a>.
+      </li>
+    </ul>
+  </section>
+
+  <!-- 3. Photos and text -->
+  <section id="photos-and-text">
+    <h2>3. Photos and text you submit</h2>
+
+    <h3>Personal information in your submissions</h3>
+    <p>
+      When you submit text or upload a photo for roasting, the content may contain personal
+      information. For example, a photo may include your face or the faces of other people;
+      submitted text may include names, personal details, or other identifiable information
+      you choose to write.
+    </p>
+    <p>
+      <strong>You are responsible for ensuring you have appropriate permission to submit
+      photos of other people.</strong> Do not upload photos of individuals who have not
+      consented to their image being processed by an AI service.
+    </p>
+
+    <h3>How photo uploads are handled</h3>
+    <p>
+      Photos you upload are stored in a private, access-controlled folder in our Supabase
+      Storage service. The folder path is tied to your user ID so that only your own account
+      can access your images through direct storage access.
+    </p>
+    <p>
+      Our roast-generation server downloads the image using a privileged server-only key,
+      verifies that it belongs to your account, validates that it is a supported image file
+      by inspecting its raw binary content, and then sends it to OpenAI for AI processing.
+      Your photo is not sent directly from your device to OpenAI; it passes through our
+      server first, where the ownership and format checks occur.
+    </p>
+    <p>
+      The storage path is saved in your roast record so your history screen can reference
+      the image. The photo file remains in your private storage folder until you delete the
+      associated roast or delete your account.
+    </p>
+
+    <h3>How text submissions are handled</h3>
+    <p>
+      Text you submit for roasting is sent to OpenAI for processing and stored in your
+      roast record. You can delete individual roasts from the History screen at any time,
+      or delete your entire account to remove all records.
+    </p>
+
+    <h3>Headline Roast</h3>
+    <p>
+      Headline Roast generates comedy from public news stories. Your personal text and
+      photos are not used. The AI receives only the news headline, publisher name, and a
+      factual summary sourced from publicly available RSS feeds. The joke generated for
+      you is stored in your personal cache so that re-opening the same story does not
+      require a new AI call.
+    </p>
+  </section>
+
+  <!-- 4. AI processing -->
+  <section id="ai-processing">
+    <h2>4. AI processing and third-party providers</h2>
+
+    <p>
+      Roast Me AI uses OpenAI&rsquo;s API to generate all comedy content. The table below
+      summarises what is sent to each provider for each feature.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Provider</th>
+            <th>Feature</th>
+            <th>What is sent</th>
+            <th>Personal information?</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>OpenAI</td>
+            <td>Photo roast</td>
+            <td>Your uploaded photo (as encoded image data) and AI generation instructions</td>
+            <td>
+              <strong>Yes.</strong> The photo may contain faces, identifiable people, or
+              other personal information. No account name, email, or user ID is attached
+              to the request.
+            </td>
+          </tr>
+          <tr>
+            <td>OpenAI</td>
+            <td>Text roast</td>
+            <td>The text you typed (up to 2&thinsp;000 characters) and AI generation instructions</td>
+            <td>
+              <strong>Potentially yes,</strong> if your text contains names, personal
+              details, or other identifying information. No account identity is attached
+              to the request.
+            </td>
+          </tr>
+          <tr>
+            <td>OpenAI</td>
+            <td>Headline Roast</td>
+            <td>Public news headline, publisher name, pre-generated factual summary</td>
+            <td>No. All content is sourced from public RSS feeds.</td>
+          </tr>
+          <tr>
+            <td>OpenAI</td>
+            <td>Daily Jokes &amp; News summary</td>
+            <td>AI prompts with no user content</td>
+            <td>No.</td>
+          </tr>
+          <tr>
+            <td>RevenueCat</td>
+            <td>Subscription management</td>
+            <td>Your Supabase account UUID as the app user ID</td>
+            <td>Pseudonymous. No name or email is sent directly from the app to RevenueCat.</td>
+          </tr>
+          <tr>
+            <td>Google</td>
+            <td>Google Sign-In (optional)</td>
+            <td>Your Google account identity via Google&rsquo;s Sign-In SDK and Supabase Auth</td>
+            <td>Yes. Processed under Google&rsquo;s and Supabase&rsquo;s policies.</td>
+          </tr>
+          <tr>
+            <td>Google Play Billing</td>
+            <td>In-app purchases</td>
+            <td>Handled entirely by Google Play; we receive only a subscription event notification via RevenueCat</td>
+            <td>Processed under Google&rsquo;s policy.</td>
+          </tr>
+          <tr>
+            <td>Supabase</td>
+            <td>Auth, database, file storage</td>
+            <td>All account data, content, and files described in this policy</td>
+            <td>Yes &mdash; Supabase is our primary data processor.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>OpenAI</h3>
+    <p>
+      OpenAI processes requests made to its API on our behalf using the following models:
+      <strong>gpt-4o</strong> (photo roasts and Daily Jokes) and <strong>gpt-4o-mini</strong> (text roasts,
+      Headline Roast comedy, and news summaries).
+    </p>
+    <p>
+      When we send a photo or text to OpenAI, the content may include personal information
+      as described above. We do not attach your account email, username, or user ID to the
+      OpenAI request, but the submitted content itself may contain personal information you
+      have chosen to include.
+    </p>
+    <p>
+      OpenAI may retain API inputs for a period of time in accordance with their own privacy
+      and data-handling policies. We do not control OpenAI&rsquo;s internal retention or use
+      of submitted content beyond what is described in
+      <a href="https://openai.com/policies/privacy-policy" target="_blank" rel="noopener noreferrer">OpenAI&rsquo;s Privacy Policy</a>.
+      We recommend you review that policy before submitting photos or personal text.
+    </p>
+
+    <h3>Supabase</h3>
+    <p>
+      Supabase provides our authentication, database, and file-storage infrastructure. All
+      user data described in this policy is stored on Supabase servers in the
+      <strong>EU (Ireland)</strong> region. See
+      <a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer">Supabase&rsquo;s Privacy Policy</a>.
+    </p>
+
+    <h3>RevenueCat</h3>
+    <p>
+      RevenueCat manages subscription entitlements. We send your Supabase UUID (a random
+      identifier assigned when you registered) to RevenueCat as your app user ID. We do not
+      send your name or email address to RevenueCat directly. RevenueCat&rsquo;s SDK may
+      independently collect device attributes such as operating system version, app version,
+      and locale. See
+      <a href="https://www.revenuecat.com/privacy" target="_blank" rel="noopener noreferrer">RevenueCat&rsquo;s Privacy Policy</a>.
+    </p>
+    <div class="note">
+      When you delete your Roast Me AI account, we delete your data from our own systems
+      but we do not currently send a deletion request to RevenueCat. Data associated with
+      your subscription history may remain in RevenueCat&rsquo;s systems after you delete
+      your account. If you want RevenueCat to delete that data, contact us at
+      <a href="mailto:support@roastmeai.app">support@roastmeai.app</a> and we will
+      submit the request on your behalf.
+    </div>
+
+    <h3>Google</h3>
+    <p>
+      If you choose to sign in with Google, your sign-in is processed by Google&rsquo;s
+      authentication servers. On Android, the app uses the Google Sign-In SDK and sends
+      only a temporary identity token to Supabase; your Google account information is
+      subject to
+      <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google&rsquo;s Privacy Policy</a>.
+    </p>
+    <p>
+      In-app purchases are processed by Google Play Billing. We receive only a subscription
+      status notification via RevenueCat; we do not receive your payment card details or
+      billing address.
+    </p>
+  </section>
+
+  <!-- 5. Subscriptions -->
+  <section id="subscriptions">
+    <h2>5. Subscriptions and payments</h2>
+    <p>
+      Roast Me AI offers optional paid subscriptions (Pro at $1.99/month and Pro Plus at
+      $3.99/month in USD at the reference prices; your local currency price is shown by
+      Google Play at checkout). Subscriptions are billed and managed through
+      <strong>Google Play Billing</strong>. We do not receive or store your payment card
+      details &mdash; those are handled exclusively by Google.
+    </p>
+    <p>
+      When you purchase, renew, cancel, or allow a subscription to expire, Google Play
+      notifies RevenueCat, which notifies our server via a secure webhook. We use the
+      following data from that notification to update your access level and credit balance:
+      event type, product identifier, subscription expiry timestamp, and your Supabase
+      account UUID. We store this event data to prevent duplicate processing and for
+      customer-support purposes.
+    </p>
+    <p>
+      <strong>To cancel a subscription,</strong> use the Google Play Store app
+      (Google Play &rarr; Account &rarr; Subscriptions). Subscriptions cannot be cancelled
+      through the Roast Me AI app directly.
+    </p>
+  </section>
+
+  <!-- 6. Storage and security -->
+  <section id="storage-security">
+    <h2>6. Data storage and security</h2>
+    <p>
+      All user data is stored on Supabase infrastructure hosted on Amazon Web Services in the
+      <strong>EU (Ireland) region</strong>. Data is encrypted in transit (TLS) and at rest.
+    </p>
+    <p>
+      Access to your data is controlled through database-level security policies. Your
+      roasts, subscription record, and personal history are accessible only through your
+      own authenticated session. Photo files are stored in a private bucket; direct access
+      requires your authentication credentials or a server-side privileged key that is
+      never exposed to clients.
+    </p>
+    <p>
+      Battle content (the text of your opening and counter-roasts) is an exception: once
+      a battle is accepted, those texts are visible to other users for the purpose of voting.
+    </p>
+    <p>
+      While we implement reasonable security measures, no system can guarantee complete
+      protection against all threats. If you believe your account has been compromised,
+      contact us immediately at
+      <a href="mailto:support@roastmeai.app">support@roastmeai.app</a>.
+    </p>
+  </section>
+
+  <!-- 7. Retention -->
+  <section id="retention">
+    <h2>7. Data retention</h2>
+    <p>
+      We retain your personal information for as long as your account is active or as
+      necessary to provide the service, unless you request deletion. The following
+      describes what we retain and for how long:
+    </p>
+
+    <h3>While your account is active</h3>
+    <ul>
+      <li>
+        <strong>Account information</strong> (email, username, display name): retained
+        while your account exists.
+      </li>
+      <li>
+        <strong>Roast history and text</strong>: retained while your account exists. You
+        can delete individual roasts at any time from the History screen.
+      </li>
+      <li>
+        <strong>Uploaded photos</strong>: stored in your private storage folder until you
+        delete the associated roast or delete your account. We have not implemented
+        automatic time-based deletion of old photos at this time.
+      </li>
+      <li>
+        <strong>Headline Roast cache and counters</strong>: retained while your account
+        exists.
+      </li>
+      <li>
+        <strong>Subscription and payment event records</strong>: retained for
+        financial record-keeping and customer support. No automatic deletion period is
+        currently defined or implemented for these webhook queue records.
+      </li>
+      <li>
+        <strong>Daily Jokes usage counters</strong>: maintained on a rolling per-day basis.
+      </li>
+    </ul>
+
+    <h3>After account deletion</h3>
+    <p>
+      After your account is deleted, certain records may remain:
+    </p>
+    <ul>
+      <li>
+        <strong>Referral event audit records</strong>: a permanent record of every referral
+        credit grant is kept. When you delete your account, your user ID in those records
+        is set to null; the record itself is retained.
+      </li>
+      <li>
+        <strong>Content reports</strong>: if you were the subject of a report filed by
+        another user, your user ID in that report is set to null; the report text may be
+        retained for moderation purposes.
+      </li>
+      <li>
+        <strong>Subscription payment-event queue records</strong>: we maintain an internal
+        processing queue for RevenueCat webhook events. Each queue record stores the full
+        raw webhook payload received from RevenueCat, which includes your Supabase account
+        UUID. No automatic deletion period is currently defined or implemented for these
+        webhook queue records. They exist for operational reliability and idempotency
+        purposes and are accessible only to server-side processes.
+      </li>
+      <li>
+        <strong>RevenueCat&rsquo;s own systems</strong>: data associated with your
+        subscription history may remain in RevenueCat&rsquo;s systems after you delete
+        your account. See <a href="#ai-processing">Section 4</a> for how to request
+        deletion.
+      </li>
+      <li>
+        <strong>Supabase infrastructure backups</strong>: residual data may remain in
+        Supabase&rsquo;s infrastructure backups and is removed during Supabase&rsquo;s
+        normal backup-rotation cycle. We do not control the duration of that cycle.
+      </li>
+    </ul>
+
+    <h3>Retention intentions not yet automated</h3>
+    <p>
+      Our system includes a configuration entry recording a target of 90 days for uploaded
+      photos and 365 days for roast records. <strong>These retention periods have not yet
+      been implemented as automated processes.</strong> Until automated cleanup is active,
+      old records remain in place and are removed only when you delete individual items or
+      delete your account.
+    </p>
+  </section>
+
+  <!-- 8. Deletion -->
+  <section id="deletion">
+    <h2>8. Account and data deletion</h2>
+
+    <h3>How to request account deletion</h3>
+    <p>
+      <strong>Inside the app:</strong> open the <strong>Profile</strong> screen and tap
+      <strong>Delete Account</strong>. Deletion runs immediately from the app and does not
+      require contacting us first.
+    </p>
+    <p>
+      <strong>Without the app (for example, if you have already uninstalled Roast Me AI):</strong>
+      email
+      <a href="mailto:support@roastmeai.app?subject=Account%20Deletion%20Request">support@roastmeai.app</a>
+      with &ldquo;Account Deletion Request&rdquo; in the subject line and the email address
+      (or username) registered to the account. We will process the request and confirm
+      completion by reply.
+    </p>
+    <p>
+      This email route is a complete alternative to in-app deletion. You do <strong>not</strong>
+      need to reinstall Roast Me AI, sign in, or otherwise access the app for us to delete
+      your account and associated data.
+    </p>
+    <div class="note">
+      <strong>Subscription billing is separate:</strong> deleting your account does not
+      cancel an active Google Play subscription. To stop future billing, cancel the
+      subscription in the Google Play Store app or at play.google.com
+      (Google Play &rarr; Payments &amp; subscriptions &rarr; Subscriptions). Cancelling the
+      subscription also does not delete your account &mdash; you may want to do both.
+    </div>
+
+    <h3>What deletion removes</h3>
+    <p>
+      Whether triggered in-app or by email request, account deletion causes our server to:
+    </p>
+    <ol>
+      <li>Delete all photo files from your private storage folder.</li>
+      <li>Delete your roast history.</li>
+      <li>Delete your usage records.</li>
+      <li>Delete your battle vote records.</li>
+      <li>Delete content reports you submitted.</li>
+      <li>
+        Delete your authentication record &mdash; which automatically removes your profile,
+        subscription record, Headline Roast history, Daily Jokes usage counters, and battle
+        records where you were a participant.
+      </li>
+    </ol>
+
+    <h3>What is not automatically deleted</h3>
+    <p>
+      Some records deliberately remain after deletion, for the following reasons:
+    </p>
+    <ul>
+      <li>Referral event audit records (user ID set to null; record preserved for accounting integrity of granted credits).</li>
+      <li>Reports where you were the subject (your user ID set to null; record may be retained for moderation and abuse-prevention purposes).</li>
+      <li>
+        Subscription payment-event queue records containing your account UUID inside the
+        stored webhook payload (see <a href="#retention">Section 7</a>).
+      </li>
+      <li>RevenueCat&rsquo;s own subscription records (see <a href="#ai-processing">Section 4</a> for how to request their removal).</li>
+      <li>Data in OpenAI&rsquo;s systems that was submitted through API calls (subject to OpenAI&rsquo;s policy).</li>
+      <li>Supabase infrastructure backup copies, removed on Supabase&rsquo;s backup-rotation schedule.</li>
+    </ul>
+
+    <p>
+      For any deletion request &mdash; in-app or by email to
+      <a href="mailto:support@roastmeai.app?subject=Account%20Deletion%20Request">support@roastmeai.app</a>
+      &mdash; we will confirm what was removed and what, from the list above, necessarily remains.
+    </p>
+  </section>
+
+  <!-- 9. Children's privacy -->
+  <section id="childrens-privacy">
+    <h2>9. Children&rsquo;s privacy</h2>
+    <p>
+      Roast Me AI is a comedy app that contains adult humour including profanity, satirical
+      content about public figures, and user-generated roast text. The app is
+      <strong>intended for users aged 17 and older.</strong>
+    </p>
+    <p>
+      The app does not include an age-verification mechanism. Parents and guardians are
+      responsible for supervising minors&rsquo; use of devices and app stores.
+    </p>
+    <p>
+      We do not knowingly collect personal information from children under the age of 13
+      (or the applicable minimum digital-consent age in your jurisdiction). If you believe
+      a child under 13 has registered an account, contact us at
+      <a href="mailto:support@roastmeai.app">support@roastmeai.app</a> and we will
+      delete the account promptly.
+    </p>
+  </section>
+
+  <!-- 10. International -->
+  <section id="international">
+    <h2>10. International data processing</h2>
+    <p>
+      Roast Me AI is available worldwide. Your data is processed in the following locations:
+    </p>
+    <ul>
+      <li><strong>Supabase &mdash; EU (Ireland):</strong> Authentication, database, and file storage.</li>
+      <li><strong>OpenAI &mdash; United States:</strong> AI generation of roasts, jokes, and news summaries.</li>
+      <li><strong>RevenueCat &mdash; United States:</strong> Subscription management.</li>
+      <li><strong>Google &mdash; global:</strong> Google Sign-In and Google Play Billing.</li>
+    </ul>
+    <p>
+      By using the app, you acknowledge that your data &mdash; including any personal
+      information in photos or text you submit &mdash; may be transferred to and processed
+      in countries with different data-protection laws than your own, including the
+      United States.
+    </p>
+  </section>
+
+  <!-- 11. Your rights -->
+  <section id="your-rights">
+    <h2>11. Your privacy rights</h2>
+    <p>Depending on your location, you may have the following rights:</p>
+    <ul>
+      <li><strong>Access:</strong> Request a copy of the personal data we hold about you.</li>
+      <li><strong>Correction:</strong> Update your username or display name in the app, or contact us for other corrections.</li>
+      <li><strong>Deletion:</strong> Delete your account and associated data as described in <a href="#deletion">Section 8</a>.</li>
+      <li><strong>Portability:</strong> Request a copy of your data in a structured, machine-readable format.</li>
+      <li><strong>Objection / restriction:</strong> Object to or ask us to restrict certain processing activities, where applicable under local law.</li>
+    </ul>
+    <p>
+      To exercise any of these rights, email
+      <a href="mailto:support@roastmeai.app">support@roastmeai.app</a> with
+      &ldquo;Privacy Request&rdquo; in the subject line. We will respond within 30 days.
+      We may ask you to verify your identity before fulfilling a request.
+    </p>
+    <p>
+      If you are in the European Economic Area or United Kingdom, you also have the right
+      to lodge a complaint with your local data-protection authority.
+    </p>
+  </section>
+
+  <!-- 12. Changes -->
+  <section id="changes">
+    <h2>12. Changes to this policy</h2>
+    <p>
+      We may update this policy from time to time. When we do, we will update the effective
+      date at the top of the page. For significant changes we will notify you through the
+      app or by email if we hold your email address. Continued use of the app after a
+      change constitutes your acceptance of the updated policy.
+    </p>
+  </section>
+
+  <!-- 13. Contact -->
+  <section id="contact">
+    <h2>13. Contact</h2>
+    <p>For privacy questions, data requests, or to report a concern:</p>
+    <p>
+      <strong>Charl Marajh</strong><br>
+      <strong>Roast Me AI &mdash; Privacy</strong><br>
+      <a href="mailto:support@roastmeai.app">support@roastmeai.app</a>
+    </p>
+    <p>
+      Please include &ldquo;Privacy&rdquo; in the subject line. We do not have a separate
+      privacy-specific address.
+    </p>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <p>
+      &copy; 2027 Roast Me AI &mdash;
+      <a href="mailto:support@roastmeai.app">support@roastmeai.app</a>
+      &mdash; Effective 1 January 2027
+    </p>
+  </footer>
+
+</div>
+</body>
+</html>
